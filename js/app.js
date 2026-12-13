@@ -29,39 +29,33 @@
     preferCanvas: true,
   });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  // 배경 지도. 전국을 볼 때는 배경 없이 한국 땅만 깔끔하게 보여 주고,
-  // 확대하면 선이 적은 회색 지도(섬 이름 포함)를 지역 색 "위에" 곱하기로 겹친다.
-  // 그래서 지역 색은 그대로 보이고, 섬 이름과 실제 해안선은 또렷하게 보인다.
-  // Esri 회색 지도는 한국에서 13단계까지만 있어서 그보다 크게 보면 OSM 독일 서버 지도로 바꾼다.
-  // (OSM 공식 서버는 파일로 연 페이지를 차단하고, CARTO는 API 키가 필요하다)
-  const BOUNDARY_CREDIT = '경계: 행정안전부/통계청 (vuski/admdongkor)';
-  const DETAIL_ZOOM = 10;
-  const detailed = () => map.getZoom() >= DETAIL_ZOOM;
-  map.createPane('basemap');
-  map.getPane('basemap').style.zIndex = 450; // 지역 색 위, 핀 아래
-  map.getPane('basemap').style.pointerEvents = 'none';
-  const tiles = {
-    gray: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-      pane: 'basemap', maxZoom: 18, maxNativeZoom: 13, attribution: 'Tiles &copy; Esri',
-    }),
-    osm: L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
-      pane: 'basemap', maxZoom: 18, attribution: '&copy; OpenStreetMap contributors',
-    }),
-  };
-  let grayErrors = 0;
-  tiles.gray.on('tileerror', () => { if (++grayErrors === 4) syncBasemap(); });
-  function syncBasemap() {
-    const z = map.getZoom();
-    const want = z < DETAIL_ZOOM ? null : z >= 14 || grayErrors >= 4 ? tiles.osm : tiles.gray;
-    Object.values(tiles).forEach((t) => {
-      if (t === want && !map.hasLayer(t)) t.addTo(map);
-      if (t !== want && map.hasLayer(t)) map.removeLayer(t);
-    });
-    if (want) want.setOpacity(want === tiles.osm ? 0.6 : 0.85);
+  // 배경 지도. OSM 공식 서버(tile.openstreetmap.org)는 파일로 연 페이지(Referer 없음)를 차단하고
+  // CARTO는 API 키가 필요해서, 키 없이 쓸 수 있는 서버를 쓴다. 기본 서버가 실패하면 다음 서버로 바꾼다.
+  const BOUNDARY_CREDIT = ' · 경계: 행정안전부/통계청 (vuski/admdongkor)';
+  const BASEMAPS = [
+    {
+      url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+      opts: { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' + BOUNDARY_CREDIT },
+    },
+    {
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      opts: { maxZoom: 18, attribution: 'Tiles &copy; Esri' + BOUNDARY_CREDIT },
+    },
+  ];
+  let baseIdx = 0, baseLayer = null;
+  function useBasemap(i) {
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseIdx = i;
+    let errors = 0;
+    baseLayer = L.tileLayer(BASEMAPS[i].url, { ...BASEMAPS[i].opts, className: 'base-tiles' })
+      .on('tileerror', () => {
+        if (++errors >= 4 && baseIdx + 1 < BASEMAPS.length) useBasemap(baseIdx + 1);
+      })
+      .addTo(map);
+    baseLayer.bringToBack();
   }
+  useBasemap(0);
   map.fitBounds([[33.0, 124.5], [38.7, 131.9]]);
-  syncBasemap();
-  map.attributionControl.addAttribution(BOUNDARY_CREDIT);
 
   const byCode = new Map();
   window.KOREA_REGIONS.features.forEach((f) => byCode.set(f.properties.code, f));
@@ -116,28 +110,14 @@
     const n = state._counts?.get(code) || 0;
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
-    const fill = !has ? '#fbf8f2' : n < 2 ? '#ffc9bc' : n < 4 ? '#ff9a80' : n < 8 ? '#ff6a4d' : '#e03a1f';
-    const zoomed = detailed();
+    const fill = !has ? '#f3ede4' : n < 2 ? '#ffc2b3' : n < 4 ? '#ff8a6e' : n < 8 ? '#ff4d2e' : '#c92f17';
     return {
-      // 확대했을 때는 경계선을 숨긴다 (단순화한 경계가 배경 해안선과 겹쳐 선이 늘어나지 않게)
-      color: sel ? '#2340FF' : '#e4dccd',
-      weight: sel ? 2.6 : zoomed ? 0 : 0.5,
+      color: sel ? '#2340FF' : '#9c8f80',
+      weight: sel ? 2.6 : 0.6,
       fillColor: fill,
-      fillOpacity: landOpacity(has),
+      fillOpacity: has ? 0.72 : 0.35,
     };
   }
-
-  // 확대할수록 단순화된 경계 대신 실제 해안선(배경 지도)을 더 보여 준다
-  function landOpacity(has) {
-    const z = map.getZoom();
-    if (z < DETAIL_ZOOM) return 1;
-    if (z < 12) return 1;
-    if (z < 13) return has ? 0.8 : 0.5;
-    return has ? 0.55 : 0;
-  }
-
-  // 바다: 배경 지도를 곱하기로 겹칠 때도 바다가 하늘색으로 보이도록 지역 아래에 바다색을 깐다
-  L.rectangle([[25, 115], [45, 140]], { stroke: false, fillColor: '#e2e9fb', fillOpacity: 1, interactive: false }).addTo(map);
 
   const layerByCode = new Map();
   const regionLayer = L.geoJSON(window.KOREA_REGIONS, {
@@ -150,15 +130,9 @@
         openRegion(f, e.latlng);
       });
       layer.on('mouseover', () => layer.setStyle({ weight: 2, color: '#2340FF' }));
-      layer.on('mouseout', () => layer.setStyle(regionStyle(f)));
+      layer.on('mouseout', () => regionLayer.resetStyle(layer));
     },
   }).addTo(map);
-
-  // 확대·축소하면 배경 지도와 경계선 스타일을 바꾼다
-  map.on('zoomend', () => {
-    syncBasemap();
-    regionLayer.setStyle(regionStyle);
-  });
 
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));
