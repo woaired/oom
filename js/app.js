@@ -90,15 +90,21 @@
     return m;
   };
 
-  // 땅은 크림색 한 가지. 추억이 생긴 지역만 코발트로 물든다
-  const LAND = '#fff3df';
+  // 도마다 파스텔 색 (맞닿은 도끼리 다른 색). 추억이 생긴 지역은 코발트로 물든다
+  const PASTEL = { peach: '#ffdccf', butter: '#ffedb8', mint: '#d6f0df', lilac: '#e6dcf6', pink: '#fbd7e6' };
+  const SIDO_COLOR = {
+    서울특별시: PASTEL.pink, 인천광역시: PASTEL.mint, 경기도: PASTEL.butter, 강원특별자치도: PASTEL.lilac,
+    충청북도: PASTEL.peach, 충청남도: PASTEL.mint, 세종특별자치시: PASTEL.pink, 대전광역시: PASTEL.lilac,
+    전북특별자치도: PASTEL.butter, 전남광주통합특별시: PASTEL.pink, 경상북도: PASTEL.pink, 대구광역시: PASTEL.butter,
+    울산광역시: PASTEL.lilac, 부산광역시: PASTEL.peach, 경상남도: PASTEL.mint, 제주특별자치도: PASTEL.butter,
+  };
 
   function regionStyle(f) {
     const code = f.properties.code;
     const n = state._counts?.get(code) || 0;
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
-    const fill = !has ? LAND : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
+    const fill = !has ? SIDO_COLOR[f.properties.sido] || PASTEL.butter : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
     // 지역 사이는 아래 경계선 레이어의 흰 선으로 나누고, 고른 지역만 코발트 테두리
     return {
       stroke: sel,
@@ -188,15 +194,14 @@
 
   const pinLayer = L.layerGroup().addTo(map);
 
-  function refreshMap() {
-    state._counts = counts();
-    regionLayer.setStyle(regionStyle);
-    pinLayer.clearLayers();
-    // 지역마다 사진 한 장: 대표 사진, 없으면 그 지역 최신 추억의 첫 사진. 모서리에 추억 개수
-    const codes = new Set([...state._counts.keys(), ...state.covers.keys()]);
-    codes.forEach(async (code) => {
+  // ---------- 지도 위 사진 ----------
+  // 지역마다 사진 한 장: 대표 사진, 없으면 그 지역 최신 추억의 첫 사진
+  let pins = [];
+  async function loadPins() {
+    const codes = [...new Set([...state._counts.keys(), ...state.covers.keys()])];
+    const list = await Promise.all(codes.map(async (code) => {
       const f = byCode.get(code);
-      if (!f) return;
+      if (!f) return null;
       const cover = state.covers.get(code);
       let url = cover ? await mediaUrl(cover.mediaId) : null;
       if (!url) {
@@ -205,19 +210,51 @@
           .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
         for (const m of latest) if ((url = await thumbUrl(m))) break;
       }
-      const n = state._counts.get(code) || 0;
-      const tilt = ((parseInt(code, 10) % 7) - 3) * 1.5; // 사진마다 살짝 다르게 기울이기
+      return { code, f, url, n: state._counts.get(code) || 0, at: regionAnchor(f) };
+    }));
+    pins = list.filter(Boolean).sort((a, b) => b.n - a.n); // 추억 많은 지역이 더미 맨 위
+    layoutPins();
+  }
+  // 멀리 볼수록 사진을 작게, 그래도 겹치면 사진 더미 하나로 묶는다
+  function layoutPins() {
+    pinLayer.clearLayers();
+    const z = map.getZoom();
+    const size = z < 7.5 ? 34 : z < 8.5 ? 42 : 50;
+    const groups = [];
+    for (const p of pins) {
+      const pt = map.latLngToContainerPoint(p.at);
+      const g = groups.find((g) => Math.abs(g.pt.x - pt.x) < size * 1.15 && Math.abs(g.pt.y - pt.y) < size * 1.45);
+      if (g) g.items.push(p);
+      else groups.push({ pt, items: [p] });
+    }
+    for (const g of groups) {
+      const top = g.items[0];
+      const n = g.items.reduce((s, p) => s + p.n, 0);
+      const more = g.items.length - 1;
+      const name = shortName(top.f.properties.name) + (more ? ` 외 ${more}` : '');
+      const tilt = ((parseInt(top.code, 10) % 7) - 3) * 1.5; // 사진마다 살짝 다르게 기울이기
+      const back = more ? '<s class="pp-back b1"></s>' + (more > 1 ? '<s class="pp-back b2"></s>' : '') : '';
       const icon = L.divIcon({
-        className: 'photo-pin',
-        html: `<div class="pp-card" style="--tilt:${tilt}deg">${url ? `<img src="${url}" alt="">` : '<i>♡</i>'}<span>${esc(shortName(f.properties.name))}</span></div>${n ? `<b>${n}</b>` : ''}`,
-        iconSize: [50, 64],
-        iconAnchor: [25, 32],
+        className: `photo-pin s${size}`,
+        html: `${back}<div class="pp-card" style="--tilt:${tilt}deg">${top.url ? `<img src="${top.url}" alt="">` : '<i>♡</i>'}<span>${esc(name)}</span></div>${n ? `<b>${n}</b>` : ''}`,
+        iconSize: [size, Math.round(size * 1.28)],
+        iconAnchor: [size / 2, Math.round(size * 0.64)],
       });
-      const at = regionAnchor(f);
-      L.marker(at, { icon, title: `${f.properties.name} 추억 ${n}개`, riseOnHover: true })
-        .on('click', () => openRegion(f, at))
+      L.marker(top.at, { icon, title: g.items.map((p) => p.f.properties.name).join(', '), riseOnHover: true })
+        .on('click', () => {
+          if (!more) return openRegion(top.f, top.at);
+          // 더미를 누르면 묶인 지역들이 보이게 확대
+          map.fitBounds(L.latLngBounds(g.items.map((p) => p.at)).pad(0.4), { maxZoom: Math.max(z + 1.5, 9) });
+        })
         .addTo(pinLayer);
-    });
+    }
+  }
+  map.on('zoomend', layoutPins);
+
+  function refreshMap() {
+    state._counts = counts();
+    regionLayer.setStyle(regionStyle);
+    loadPins();
     $('#stats').innerHTML = `<b>${state._counts.size}</b> / ${TOTAL_REGIONS} 지역 · 추억 <b>${state.memories.length}</b>개`;
   }
 

@@ -78,26 +78,32 @@ main { flex: 1; position: relative; min-height: 0; }
   pointer-events: none; white-space: nowrap; box-shadow: 0 6px 20px rgba(35, 64, 255, 0.35);
 }
 .hint::before { content: '✦ '; color: var(--lime); }
-/* 지도 위 대표 사진: 폴라로이드처럼 살짝 기울어진 사진 + 추억 개수 */
-.photo-pin { background: none; border: 0; }
+/* 지도 위 대표 사진: 폴라로이드처럼 살짝 기울어진 사진 + 추억 개수. 멀리 볼수록 작게(--s) */
+.photo-pin { background: none; border: 0; --s: 50px; }
+.photo-pin.s42 { --s: 42px; }
+.photo-pin.s34 { --s: 34px; }
+.photo-pin .pp-card, .photo-pin .pp-back {
+  position: absolute; inset: 0; box-sizing: border-box; border-radius: calc(var(--s) * 0.2); background: #fff;
+  box-shadow: 0 3px 10px rgba(60, 40, 20, 0.25);
+}
 .photo-pin .pp-card {
-  width: 50px; height: 64px; padding: 4px 4px 0; box-sizing: border-box; border-radius: 10px; background: #fff;
-  display: flex; flex-direction: column;
-  transform: rotate(var(--tilt, 0deg)); box-shadow: 0 3px 10px rgba(60, 40, 20, 0.28);
-  transition: transform 0.15s ease;
+  padding: calc(var(--s) * 0.08) calc(var(--s) * 0.08) 0; display: flex; flex-direction: column;
+  transform: rotate(var(--tilt, 0deg)); transition: transform 0.15s ease;
 }
+.photo-pin .pp-back.b1 { transform: rotate(8deg) translate(4px, -2px); }
+.photo-pin .pp-back.b2 { transform: rotate(-9deg) translate(-4px, -1px); }
 .photo-pin:hover .pp-card { transform: rotate(0deg) scale(1.12); }
-.photo-pin img { width: 42px; height: 42px; object-fit: cover; border-radius: 7px; display: block; }
+.photo-pin img, .photo-pin i {
+  width: calc(var(--s) * 0.84); height: calc(var(--s) * 0.84); object-fit: cover; border-radius: calc(var(--s) * 0.14); display: block;
+}
+.photo-pin i { display: grid; place-items: center; background: #e8ecff; color: #2340ff; font-style: normal; font-size: calc(var(--s) * 0.4); font-family: 'Jua', sans-serif; }
 .photo-pin .pp-card span {
-  flex: 1; display: grid; place-items: center; font: 400 11px/1 'Jua', sans-serif; color: #6b4f3a; white-space: nowrap;
+  flex: 1; display: grid; place-items: center; font: 400 calc(var(--s) * 0.22)/1 'Jua', sans-serif; color: #6b4f3a; white-space: nowrap;
 }
-.photo-pin i {
-  width: 42px; height: 42px; border-radius: 7px; display: grid; place-items: center;
-  background: #e8ecff; color: #2340ff; font-style: normal; font-size: 20px; font-family: 'Jua', sans-serif;
-}
+.photo-pin.s34 .pp-card span { font-size: 9px; }
 .photo-pin b {
   position: absolute; top: -7px; right: -8px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
-  border-radius: 10px; background: #2340ff; color: #fff; border: 2px solid #fff;
+  border-radius: 10px; background: #2340ff; color: #fff; border: 2px solid #fff; z-index: 1;
   font: 400 11px/16px 'Jua', sans-serif; text-align: center;
 }
 
