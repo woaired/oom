@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>OOM · Only One Map</title>
+  <meta name="theme-color" content="#2340FF" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="icon" type="image/png" href="assets/favicon-64.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&display=swap" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="assets/logo.svg" alt="" /><b>OOM</b><span>only one map</span></div>
+    <div class="album-picker">
+      <select id="albumSelect" aria-label="앨범 선택"></select>
+      <button id="newAlbumBtn" class="ghost" title="새 앨범">＋ 앨범</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="top-actions">
+      <input id="search" type="search" placeholder="지역 검색 (예: 원주, 신안)" autocomplete="off" />
+      <div id="searchResults" class="search-results" hidden></div>
+      <button id="menuBtn" class="ghost" title="공유와 백업">⋯</button>
+      <div id="menu" class="menu" hidden>
+        <button data-act="export">앨범 내보내기 (파일)</button>
+        <button data-act="import">앨범 가져오기 / 합치기</button>
+        <button data-act="rename">앨범 이름 바꾸기</button>
+        <button data-act="delete" class="danger">앨범 삭제</button>
+      </div>
+      <input id="importFile" type="file" accept=".json,application/json" hidden />
+    </div>
+  </header>
+
+  <main>
+    <div id="map"></div>
+    <div class="hint" id="hint">지역이나 섬을 눌러 우리 추억을 채워보세요</div>
+  </main>
+
+  <!-- 지역 팝업: 누른 지역 모양이 지도에서 커지며 떠오른다 -->
+  <div id="regionPop" class="region-pop" hidden>
+    <div class="rp-backdrop" id="rpBackdrop"></div>
+    <section class="rp-card" id="rpCard" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+      <button class="icon rp-close" id="rpClose" aria-label="닫기">✕</button>
+      <div class="rp-shape">
+        <svg id="rpSvg" aria-hidden="true"></svg>
+        <button class="rp-cover-btn" id="coverBtn">대표 사진 정하기</button>
+      </div>
+      <div class="rp-body">
+        <div class="panel-sido" id="rpSido"></div>
+        <h2 id="rpTitle"></h2>
+        <div class="quota" id="rpQuota"></div>
+        <button id="addMemoryBtn" class="primary wide">＋ 이곳에 추억 남기기</button>
+        <div id="memoryList" class="memory-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 대표 사진 고르기 -->
+  <dialog id="coverDialog">
+    <div class="view">
+      <div class="view-head">
+        <div>
+          <div class="panel-sido" id="coverPlace"></div>
+          <h3>대표 사진</h3>
+        </div>
+        <button class="icon" id="coverClose" aria-label="닫기">✕</button>
+      </div>
+      <p class="muted-text">지역 모양 안에 채워질 사진이에요. 이곳에 올린 사진 중에서 고르거나 새로 올릴 수 있어요.</p>
+      <div class="cover-grid" id="coverGrid"></div>
+      <div class="form-actions">
+        <button class="ghost danger" id="coverRemove">대표 사진 빼기</button>
+        <label class="ghost file-btn">새 사진 올리기<input type="file" id="coverFile" accept="image/*" hidden /></label>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 추억 작성 -->
+  <dialog id="memoryDialog">
+    <form id="memoryForm" method="dialog">
+      <h3 id="formTitle">추억 남기기</h3>
+      <div class="form-place" id="formPlace"></div>
+      <label>제목<input name="title" required maxlength="60" placeholder="예: 소금산 출렁다리 건넌 날" /></label>
+      <div class="row">
+        <label>날짜<input name="date" type="date" required /></label>
+        <label>누가<input name="author" required maxlength="20" list="authorList" placeholder="예: 엄마, 지민" /></label>
+        <datalist id="authorList"></datalist>
+      </div>
+      <label>이야기<textarea name="note" rows="4" placeholder="그날 있었던 일을 적어보세요"></textarea></label>
+      <label class="file-drop">
+        <span>📷 사진·영상 추가</span>
+        <small id="formQuota"></small>
+        <input name="files" type="file" accept="image/*,video/*" multiple />
+      </label>
+      <div id="formPreview" class="preview"></div>
+      <div class="form-actions">
+        <button type="button" class="ghost" id="formCancel">취소</button>
+        <button type="submit" class="primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 추억 보기 -->
+  <dialog id="viewDialog">
+    <div class="view">
+      <div class="view-head">
+        <div>
+          <div class="panel-sido" id="viewPlace"></div>
+          <h3 id="viewTitle"></h3>
+          <div class="view-meta" id="viewMeta"></div>
+        </div>
+        <button class="icon" id="viewClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="gallery" id="viewGallery"></div>
+      <p class="view-note" id="viewNote"></p>
+      <div class="form-actions">
+        <button class="ghost danger" id="viewDelete">삭제</button>
+        <button class="ghost" id="viewEdit">수정</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 새 앨범 -->
+  <dialog id="albumDialog">
+    <form id="albumForm" method="dialog">
+      <h3>새 앨범 만들기</h3>
+      <div class="album-types">
+        <label><input type="radio" name="type" value="couple" checked /><span>💑 커플</span></label>
+        <label><input type="radio" name="type" value="family" /><span>👨‍👩‍👧 가족</span></label>
+        <label><input type="radio" name="type" value="friends" /><span>🧑‍🤝‍🧑 친구</span></label>
+        <label><input type="radio" name="type" value="solo" /><span>🎒 나 혼자</span></label>
+      </div>
+      <label>앨범 이름<input name="name" required maxlength="30" placeholder="예: 우리 가족 섬 여행" /></label>
+      <div class="form-actions">
+        <button type="button" class="ghost" id="albumCancel">취소</button>
+        <button type="submit" class="primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data/regions.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
