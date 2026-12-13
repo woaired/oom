@@ -78,10 +78,27 @@ main { flex: 1; position: relative; min-height: 0; }
   pointer-events: none; white-space: nowrap; box-shadow: 0 6px 20px rgba(35, 64, 255, 0.35);
 }
 .hint::before { content: '✦ '; color: var(--lime); }
-.pin { background: none; border: 0; }
-.pin img, .pin span {
-  width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  object-fit: cover; display: grid; place-items: center; background: var(--accent); font-size: 17px;
+/* 지도 위 대표 사진: 폴라로이드처럼 살짝 기울어진 사진 + 추억 개수 */
+.photo-pin { background: none; border: 0; }
+.photo-pin .pp-card {
+  width: 50px; height: 64px; padding: 4px 4px 0; box-sizing: border-box; border-radius: 10px; background: #fff;
+  display: flex; flex-direction: column;
+  transform: rotate(var(--tilt, 0deg)); box-shadow: 0 3px 10px rgba(60, 40, 20, 0.28);
+  transition: transform 0.15s ease;
+}
+.photo-pin:hover .pp-card { transform: rotate(0deg) scale(1.12); }
+.photo-pin img { width: 42px; height: 42px; object-fit: cover; border-radius: 7px; display: block; }
+.photo-pin .pp-card span {
+  flex: 1; display: grid; place-items: center; font: 400 11px/1 'Jua', sans-serif; color: #6b4f3a; white-space: nowrap;
+}
+.photo-pin i {
+  width: 42px; height: 42px; border-radius: 7px; display: grid; place-items: center;
+  background: #e8ecff; color: #2340ff; font-style: normal; font-size: 20px; font-family: 'Jua', sans-serif;
+}
+.photo-pin b {
+  position: absolute; top: -7px; right: -8px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 10px; background: #2340ff; color: #fff; border: 2px solid #fff;
+  font: 400 11px/16px 'Jua', sans-serif; text-align: center;
 }
 
 /* 지역 팝업 */

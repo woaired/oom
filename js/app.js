@@ -192,16 +192,30 @@
     state._counts = counts();
     regionLayer.setStyle(regionStyle);
     pinLayer.clearLayers();
-    state.memories.forEach(async (m) => {
-      const thumb = await thumbUrl(m);
+    // 지역마다 사진 한 장: 대표 사진, 없으면 그 지역 최신 추억의 첫 사진. 모서리에 추억 개수
+    const codes = new Set([...state._counts.keys(), ...state.covers.keys()]);
+    codes.forEach(async (code) => {
+      const f = byCode.get(code);
+      if (!f) return;
+      const cover = state.covers.get(code);
+      let url = cover ? await mediaUrl(cover.mediaId) : null;
+      if (!url) {
+        const latest = state.memories
+          .filter((m) => m.region === code)
+          .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        for (const m of latest) if ((url = await thumbUrl(m))) break;
+      }
+      const n = state._counts.get(code) || 0;
+      const tilt = ((parseInt(code, 10) % 7) - 3) * 1.5; // 사진마다 살짝 다르게 기울이기
       const icon = L.divIcon({
-        className: 'pin',
-        html: thumb ? `<img src="${thumb}" alt="">` : `<span>${m.media?.some((x) => kindOf(x.type) === 'video') ? '🎬' : '📍'}</span>`,
-        iconSize: [38, 38],
-        iconAnchor: [19, 19],
+        className: 'photo-pin',
+        html: `<div class="pp-card" style="--tilt:${tilt}deg">${url ? `<img src="${url}" alt="">` : '<i>♡</i>'}<span>${esc(shortName(f.properties.name))}</span></div>${n ? `<b>${n}</b>` : ''}`,
+        iconSize: [50, 64],
+        iconAnchor: [25, 32],
       });
-      L.marker([m.lat, m.lng], { icon, title: m.title })
-        .on('click', () => openView(m))
+      const at = regionAnchor(f);
+      L.marker(at, { icon, title: `${f.properties.name} 추억 ${n}개`, riseOnHover: true })
+        .on('click', () => openRegion(f, at))
         .addTo(pinLayer);
     });
     $('#stats').innerHTML = `<b>${state._counts.size}</b> / ${TOTAL_REGIONS} 지역 · 추억 <b>${state.memories.length}</b>개`;
@@ -419,7 +433,7 @@
     await loadCovers();
     coverDialog.close();
     await drawShape(state.selected.feature);
-    regionLayer.setStyle(regionStyle);
+    refreshMap();
   }
 
   $('#coverBtn').onclick = openCover;
@@ -440,7 +454,7 @@
     await loadCovers();
     coverDialog.close();
     await drawShape(state.selected.feature);
-    regionLayer.setStyle(regionStyle);
+    refreshMap();
   };
 
   async function loadCovers() {
