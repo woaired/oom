@@ -86,20 +86,15 @@
     return m;
   };
 
-  // 시도별 은은한 바탕색 (이웃한 시도끼리 다른 색)
-  const SIDO_TINT = {
-    서울특별시: '#f5d3c3', 인천광역시: '#d9e6cf', 경기도: '#f3e5c4', 강원특별자치도: '#e8dccb',
-    충청북도: '#ead8e6', 충청남도: '#d9e6cf', 대전광역시: '#f2cdbd', 세종특별자치시: '#f7e0cd',
-    전북특별자치도: '#f3e5c4', 전남광주통합특별시: '#dbe7d3', 경상북도: '#e1e8cc', 대구광역시: '#f5d3c3',
-    울산광역시: '#f3e5c4', 부산광역시: '#f5d3c3', 경상남도: '#ead8e6', 제주특별자치도: '#f3e5c4',
-  };
+  // 땅은 크림색 한 가지. 추억이 생긴 지역만 코발트로 물든다
+  const LAND = '#fff3df';
 
   function regionStyle(f) {
     const code = f.properties.code;
     const n = state._counts?.get(code) || 0;
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
-    const fill = !has ? SIDO_TINT[f.properties.sido] || '#f3ede4' : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
+    const fill = !has ? LAND : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
     // 지역 사이는 아래 경계선 레이어의 흰 선으로 나누고, 고른 지역만 코발트 테두리
     return {
       stroke: sel,
@@ -125,11 +120,12 @@
     },
   }).addTo(map);
 
-  // 지역끼리 맞닿은 곳만 흰 선: 시군구는 가늘게, 시도는 굵게
-  L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#ffffff', weight: 0.9, opacity: 1 } }).addTo(map);
-  L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#ffffff', weight: 2.4, opacity: 1 } }).addTo(map);
+  // 지역끼리 맞닿은 곳만 선: 시군구는 가는 베이지, 시도는 조금 굵게
+  L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#ead2b4', weight: 1, opacity: 1 } }).addTo(map);
+  L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#dcb88f', weight: 1.8, opacity: 1 } }).addTo(map);
 
-  // 이름표: 전국 화면은 시도 이름, 9단계부터 시군구 이름, 11단계부터 섬 이름 (작은 섬은 13단계부터)
+  // 이름표: 아주 멀리서는 시도 이름, 7단계부터 시군구 이름(원주), 10단계부터 읍면동(천북), 11단계부터 섬 이름
+  // 이름이 겹치면 큰 지역 이름이 먼저 자리를 잡고 나머지는 숨긴다
   const SIDO_LABELS = [
     ['서울', 37.57, 126.99], ['인천', 37.47, 126.45], ['경기', 37.62, 127.47], ['강원', 37.72, 128.38],
     ['충북', 36.78, 127.78], ['충남', 36.5, 126.82], ['세종', 36.6, 127.25], ['대전', 36.33, 127.4],
@@ -143,7 +139,7 @@
   let placed = [];
   const addLabel = (lat, lng, text, cls) => {
     const pt = map.latLngToContainerPoint([lat, lng]);
-    const w = text.length * (cls === 'sido' ? 14 : 11) + 6, h = 16;
+    const w = text.length * (cls === 'sido' ? 15 : cls === 'sgg' ? 12 : 11) + 6, h = 16;
     const box = [pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2];
     if (placed.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) return;
     placed.push(box);
@@ -159,7 +155,7 @@
     placed = [];
     const z = map.getZoom();
     const view = map.getBounds().pad(0.2);
-    if (z < 9) {
+    if (z < 7) {
       SIDO_LABELS.forEach(([name, lat, lng]) => addLabel(lat, lng, name, 'sido'));
       return;
     }
@@ -167,8 +163,11 @@
       const code = f.properties.code;
       if (!sggAnchors.has(code)) sggAnchors.set(code, regionAnchor(f));
       const p = sggAnchors.get(code);
-      // 일반구는 구 이름만 (수원시장안구 → 장안구)
-      if (view.contains(p)) addLabel(p.lat, p.lng, f.properties.name.replace(/^.+시(?=.+구$)/, ''), 'sgg');
+      if (view.contains(p)) addLabel(p.lat, p.lng, shortName(f.properties.name), 'sgg');
+    }
+    if (z < 10) return;
+    for (const [, name, lat, lng] of window.KOREA_PLACES) {
+      if (view.contains([lat, lng])) addLabel(lat, lng, name.length > 2 ? name.replace(/[읍면]$/, '') : name, 'dong');
     }
     if (z < 11) return;
     for (const [, name, lat, lng, , , , , big] of window.KOREA_ISLANDS) {
@@ -176,6 +175,11 @@
       addLabel(lat, lng, name, 'island');
     }
   }
+  // 짧은 이름: 원주시 → 원주, 홍천군 → 홍천, 수원시장안구 → 장안구 (중구·동구처럼 짧은 건 그대로)
+  const shortName = (n) => {
+    n = n.replace(/^.+시(?=.+구$)/, '');
+    return n.length > 2 && /[시군]$/.test(n) ? n.slice(0, -1) : n;
+  };
   // 큰 지역 이름이 먼저 자리를 잡도록 면적 순서
   const ringArea = (r) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return Math.abs(a / 2); };
   const regionsBySize = window.KOREA_REGIONS.features
