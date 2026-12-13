@@ -31,7 +31,7 @@
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   // 배경 지도. OSM 공식 서버(tile.openstreetmap.org)는 파일로 연 페이지(Referer 없음)를 차단하고
   // CARTO는 API 키가 필요해서, 키 없이 쓸 수 있는 서버를 쓴다. 기본 서버가 실패하면 다음 서버로 바꾼다.
-  const BOUNDARY_CREDIT = ' · 경계: 행정안전부/통계청 (vuski/admdongkor)';
+  const BOUNDARY_CREDIT = ' · 경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap';
   // 기본은 Esri 거리 지도 (바다 위 해상 경계선·뱃길 점선이 거의 없다). 실패하면 OSM 독일 서버 지도.
   const BASEMAPS = [
     {
@@ -141,6 +141,27 @@
   // 경계선: 시군구끼리 맞닿은 곳은 얇고 옅게, 시도 경계는 조금 진하게. 해안선은 배경 지도에 맡긴다.
   L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#8a7d6e', weight: 0.6, opacity: 0.4 } }).addTo(map);
   L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#6b5f52', weight: 1.3, opacity: 0.6 } }).addTo(map);
+
+  // 섬 이름: 배경 지도에 이름이 안 나오는 섬(예: 여수 안도)도 보이게. 큰 섬은 11단계부터, 작은 섬은 13단계부터
+  map.createPane('islandLabels').style.zIndex = 450;
+  map.getPane('islandLabels').style.pointerEvents = 'none';
+  const islandLabels = L.layerGroup().addTo(map);
+  function drawIslandLabels() {
+    islandLabels.clearLayers();
+    const z = map.getZoom();
+    if (z < 11) return;
+    const view = map.getBounds().pad(0.2);
+    for (const [, name, lat, lng, , , , , big] of window.KOREA_ISLANDS) {
+      if ((!big && z < 13) || !view.contains([lat, lng])) continue;
+      L.marker([lat, lng], {
+        pane: 'islandLabels',
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({ className: 'island-label', html: `<span>${esc(name)}</span>`, iconSize: null }),
+      }).addTo(islandLabels);
+    }
+  }
+  map.on('moveend', drawIslandLabels);
 
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));
@@ -731,7 +752,7 @@
   });
 
   // ---------- 검색 ----------
-  // 시군구 256곳 + 읍면동 3,559곳(예: 천북면) + 우리 추억. 그래도 없으면 OpenStreetMap에서 장소를 찾는다.
+  // 시군구 256곳 + 섬 1,431곳(예: 안도) + 읍면동 3,559곳(예: 천북면) + 우리 추억. 그래도 없으면 OpenStreetMap에서 장소를 찾는다.
   const search = $('#search');
   const results = $('#searchResults');
   const norm = (s) => s.replace(/\s/g, '');
@@ -811,11 +832,22 @@
         openRegion(f, regionAnchor(f));
       }));
 
+    // 섬: 이름이 검색어로 시작하는 곳, 그중 큰 섬을 먼저
+    const islandHits = window.KOREA_ISLANDS
+      .filter((p) => p[1].includes(q))
+      .sort((a, b) => (b[1].startsWith(q) - a[1].startsWith(q)) || ((b[6] - b[4]) * (b[7] - b[5]) - (a[6] - a[4]) * (a[7] - a[5])))
+      .slice(0, 8);
+    islandHits.forEach(([code, name, lat, lng, s, w, n, e]) => {
+      const { sub } = placeLabel(code, name);
+      addResult(`${sub} · 섬`, name, () =>
+        showPlace({ lat, lng, bounds: [[s, w], [n, e]], title: name, sub, region: byCode.get(code) }));
+    });
+
     // 읍면동: 이름이 검색어로 시작하는 곳을 먼저
     const placeHits = window.KOREA_PLACES
       .filter((p) => p[1].includes(q))
       .sort((a, b) => (b[1].startsWith(q) ? 1 : 0) - (a[1].startsWith(q) ? 1 : 0))
-      .slice(0, 12 - regionHits.length);
+      .slice(0, Math.max(4, 14 - regionHits.length - islandHits.length));
     placeHits.forEach(([code, name, lat, lng, s, w, n, e]) => {
       const { sub } = placeLabel(code, name);
       addResult(sub, name, () =>
