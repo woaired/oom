@@ -27,6 +27,9 @@
     maxBounds: [[31.5, 122.5], [40, 133.5]],
     maxBoundsViscosity: 0.8,
     preferCanvas: true,
+    // 처음 화면에서 한국이 화면에 꽉 차도록 확대 단계를 잘게
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
   });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 단색, 주변 나라는 옅은 회색 윤곽만.
@@ -36,7 +39,8 @@
     interactive: false,
     style: { color: '#b4bcc4', weight: 0.8, opacity: 0.9, fill: false },
   }).addTo(map);
-  map.fitBounds([[33.0, 124.5], [38.7, 131.9]]);
+  // 처음 화면: 본토와 제주가 화면에 꽉 차게 (울릉도·독도는 옆으로 밀면 보인다)
+  map.fitBounds([[33.15, 125.9], [38.6, 129.6]], { paddingTopLeft: [6, 6], paddingBottomRight: [6, 64] });
 
   const byCode = new Map();
   window.KOREA_REGIONS.features.forEach((f) => byCode.set(f.properties.code, f));
@@ -124,14 +128,8 @@
   L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#ead2b4', weight: 1, opacity: 1 } }).addTo(map);
   L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#dcb88f', weight: 1.8, opacity: 1 } }).addTo(map);
 
-  // 이름표: 아주 멀리서는 시도 이름, 7단계부터 시군구 이름(원주), 10단계부터 읍면동(천북), 11단계부터 섬 이름
+  // 이름표: 처음 화면부터 시군구 이름(원주), 10단계부터 읍면동(천북), 11단계부터 섬 이름
   // 이름이 겹치면 큰 지역 이름이 먼저 자리를 잡고 나머지는 숨긴다
-  const SIDO_LABELS = [
-    ['서울', 37.57, 126.99], ['인천', 37.47, 126.45], ['경기', 37.62, 127.47], ['강원', 37.72, 128.38],
-    ['충북', 36.78, 127.78], ['충남', 36.5, 126.82], ['세종', 36.6, 127.25], ['대전', 36.33, 127.4],
-    ['전북', 35.72, 127.12], ['전남광주', 34.88, 126.92], ['경북', 36.35, 128.78], ['대구', 35.85, 128.58],
-    ['울산', 35.56, 129.24], ['부산', 35.17, 129.05], ['경남', 35.3, 128.25], ['제주', 33.38, 126.55],
-  ];
   map.createPane('labels').style.zIndex = 450;
   map.getPane('labels').style.pointerEvents = 'none';
   const labelLayer = L.layerGroup().addTo(map);
@@ -155,10 +153,6 @@
     placed = [];
     const z = map.getZoom();
     const view = map.getBounds().pad(0.2);
-    if (z < 7) {
-      SIDO_LABELS.forEach(([name, lat, lng]) => addLabel(lat, lng, name, 'sido'));
-      return;
-    }
     for (const f of regionsBySize) {
       const code = f.properties.code;
       if (!sggAnchors.has(code)) sggAnchors.set(code, regionAnchor(f));
