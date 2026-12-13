@@ -869,7 +869,7 @@
     // 섬: 이름이 검색어로 시작하는 곳, 그중 큰 섬을 먼저
     const islandHits = window.KOREA_ISLANDS
       .filter((p) => p[1].includes(q))
-      .sort((a, b) => (b[1].startsWith(q) - a[1].startsWith(q)) || ((b[6] - b[4]) * (b[7] - b[5]) - (a[6] - a[4]) * (a[7] - a[5])))
+      .sort((a, b) => ((b[1] === q) - (a[1] === q)) || (b[1].startsWith(q) - a[1].startsWith(q)) || ((b[6] - b[4]) * (b[7] - b[5]) - (a[6] - a[4]) * (a[7] - a[5])))
       .slice(0, 8);
     islandHits.forEach(([code, name, lat, lng, s, w, n, e]) => {
       const { sub } = placeLabel(code, name);
