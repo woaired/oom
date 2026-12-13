@@ -731,45 +731,152 @@
   });
 
   // ---------- 검색 ----------
+  // 시군구 256곳 + 읍면동 3,559곳(예: 천북면) + 우리 추억. 그래도 없으면 OpenStreetMap에서 장소를 찾는다.
   const search = $('#search');
   const results = $('#searchResults');
+  const norm = (s) => s.replace(/\s/g, '');
+  const placeLabel = (code, name) => {
+    const f = byCode.get(code);
+    return { sub: `${f.properties.sido} ${f.properties.name}`, name };
+  };
+
+  // 점이 어느 시군구 안에 있는지 (섬 포함). 경계 밖(바다, 아주 작은 섬)이면 가장 가까운 시군구
+  function regionAt(latlng) {
+    const x = latlng.lng, y = latlng.lat;
+    const inRing = (ring) => {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    };
+    for (const [code, layer] of layerByCode) {
+      if (!layer.getBounds().contains(latlng)) continue;
+      const f = byCode.get(code);
+      if (polysOf(f).some((p) => inRing(p[0]) && !p.slice(1).some(inRing))) return f;
+    }
+    return nearestRegion(latlng);
+  }
+
+  // 고른 장소로 지도를 옮기고 표시한 뒤, "여기에 추억 남기기"를 띄운다
+  let placeMarker = null;
+  function showPlace({ lat, lng, bounds, title, sub, region }) {
+    results.hidden = true;
+    search.value = '';
+    search.blur();
+    if (bounds) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 13 });
+    else map.setView([lat, lng], 13);
+    placeMarker?.remove();
+    const box = document.createElement('div');
+    box.className = 'place-pop';
+    box.innerHTML = `<small>${esc(sub)}</small><b>${esc(title)}</b>`;
+    const btn = document.createElement('button');
+    btn.className = 'primary';
+    btn.textContent = '＋ 여기에 추억 남기기';
+    btn.onclick = () => {
+      placeMarker?.remove();
+      openRegion(region, L.latLng(lat, lng));
+    };
+    box.appendChild(btn);
+    placeMarker = L.marker([lat, lng], {
+      icon: L.divIcon({ className: 'place-pin', html: '<span></span>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+    })
+      .addTo(map)
+      .bindPopup(box, { closeButton: true, offset: [0, -6] })
+      .openPopup();
+  }
+
+  function addResult(sub, name, onClick) {
+    const b = document.createElement('button');
+    b.innerHTML = `<small>${esc(sub)}</small> <span>${esc(name)}</span>`;
+    b.onclick = onClick;
+    results.appendChild(b);
+  }
+
   search.addEventListener('input', () => {
-    const q = search.value.trim().replace(/\s/g, '');
+    const raw = search.value.trim();
+    const q = norm(raw);
     if (!q) { results.hidden = true; return; }
-    const hits = window.KOREA_REGIONS.features
-      .filter((f) => (f.properties.sido + f.properties.name).replace(/\s/g, '').includes(q))
-      .slice(0, 12);
-    const memHits = state.memories.filter((m) => (m.title + (m.note || '')).includes(search.value.trim())).slice(0, 6);
     results.innerHTML = '';
-    hits.forEach((f) => {
-      const b = document.createElement('button');
-      b.innerHTML = `<small>${esc(f.properties.sido)}</small> <span>${esc(f.properties.name)}</span>`;
-      b.onclick = () => {
+
+    const regionHits = window.KOREA_REGIONS.features
+      .filter((f) => norm(f.properties.sido + f.properties.name).includes(q))
+      .slice(0, 8);
+    regionHits.forEach((f) =>
+      addResult(f.properties.sido, f.properties.name, () => {
         results.hidden = true;
         search.value = '';
         map.fitBounds(layerByCode.get(f.properties.code).getBounds(), { padding: [60, 60], animate: false });
         openRegion(f, regionAnchor(f));
-      };
-      results.appendChild(b);
+      }));
+
+    // 읍면동: 이름이 검색어로 시작하는 곳을 먼저
+    const placeHits = window.KOREA_PLACES
+      .filter((p) => p[1].includes(q))
+      .sort((a, b) => (b[1].startsWith(q) ? 1 : 0) - (a[1].startsWith(q) ? 1 : 0))
+      .slice(0, 12 - regionHits.length);
+    placeHits.forEach(([code, name, lat, lng, s, w, n, e]) => {
+      const { sub } = placeLabel(code, name);
+      addResult(sub, name, () =>
+        showPlace({ lat, lng, bounds: [[s, w], [n, e]], title: name, sub, region: byCode.get(code) }));
     });
-    memHits.forEach((m) => {
-      const b = document.createElement('button');
-      b.innerHTML = `<small>추억</small> <span>${esc(m.title)}</span>`;
-      b.onclick = () => {
-        results.hidden = true;
-        search.value = '';
-        map.setView([m.lat, m.lng], Math.max(map.getZoom(), 11), { animate: false });
-        openView(m);
-      };
-      results.appendChild(b);
-    });
-    if (!results.children.length) results.innerHTML = '<div class="none">검색 결과가 없어요</div>';
+
+    state.memories
+      .filter((m) => (m.title + (m.note || '')).includes(raw))
+      .slice(0, 6)
+      .forEach((m) =>
+        addResult('추억', m.title, () => {
+          results.hidden = true;
+          search.value = '';
+          map.setView([m.lat, m.lng], Math.max(map.getZoom(), 11), { animate: false });
+          openView(m);
+        }));
+
+    if (!results.children.length) results.insertAdjacentHTML('beforeend', '<div class="none">행정구역 이름 중에는 없어요</div>');
+
+    // 섬, 해수욕장, 마을처럼 행정구역이 아닌 이름은 OpenStreetMap에서 찾는다 (누를 때만 요청)
+    const more = document.createElement('button');
+    more.className = 'more';
+    more.textContent = `'${raw}' 장소 더 찾기 (섬·해변·마을)`;
+    more.onclick = (ev) => { ev.stopPropagation(); findOnline(raw, more); };
+    results.appendChild(more);
     results.hidden = false;
   });
+
+  async function findOnline(q, btn) {
+    btn.disabled = true;
+    btn.textContent = '찾는 중…';
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=kr&limit=8&accept-language=ko&q=${encodeURIComponent(q)}`;
+      const list = await (await fetch(url)).json();
+      btn.remove();
+      results.querySelector('.none')?.remove();
+      if (!list.length) {
+        results.insertAdjacentHTML('beforeend', '<div class="none">장소를 찾지 못했어요</div>');
+        return;
+      }
+      list.forEach((p) => {
+        const lat = +p.lat, lng = +p.lon;
+        const region = regionAt(L.latLng(lat, lng));
+        const sub = `${region.properties.sido} ${region.properties.name}`;
+        const title = p.name || p.display_name.split(',')[0];
+        const bb = p.boundingbox?.map(Number);
+        addResult(sub, title, () =>
+          showPlace({ lat, lng, bounds: bb && [[bb[0], bb[2]], [bb[1], bb[3]]], title, sub, region }));
+      });
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '찾지 못했어요. 다시 시도';
+    }
+  }
+
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') results.querySelector('button')?.click();
     if (e.key === 'Escape') { results.hidden = true; search.blur(); }
   });
+  results.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', (e) => { if (e.target !== search) results.hidden = true; });
 
   // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
   navigator.storage?.persist?.();
