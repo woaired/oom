@@ -32,14 +32,15 @@
   // 배경 지도. OSM 공식 서버(tile.openstreetmap.org)는 파일로 연 페이지(Referer 없음)를 차단하고
   // CARTO는 API 키가 필요해서, 키 없이 쓸 수 있는 서버를 쓴다. 기본 서버가 실패하면 다음 서버로 바꾼다.
   const BOUNDARY_CREDIT = ' · 경계: 행정안전부/통계청 (vuski/admdongkor)';
+  // 기본은 Esri 거리 지도 (바다 위 해상 경계선·뱃길 점선이 거의 없다). 실패하면 OSM 독일 서버 지도.
   const BASEMAPS = [
-    {
-      url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-      opts: { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' + BOUNDARY_CREDIT },
-    },
     {
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       opts: { maxZoom: 18, attribution: 'Tiles &copy; Esri' + BOUNDARY_CREDIT },
+    },
+    {
+      url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+      opts: { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' + BOUNDARY_CREDIT },
     },
   ];
   let baseIdx = 0, baseLayer = null;
