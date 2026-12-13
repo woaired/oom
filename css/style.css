@@ -68,8 +68,8 @@ button.icon { border: 0; background: none; font-size: 18px; color: var(--muted);
 
 /* 지도 */
 main { flex: 1; position: relative; min-height: 0; }
-#map { position: absolute; inset: 0; background: #dfe7f0; }
-.base-tiles { filter: saturate(0.35) brightness(1.06) sepia(0.08); }
+#map { position: absolute; inset: 0; background: #e2e9fb; }
+.leaflet-basemap-pane { mix-blend-mode: multiply; filter: saturate(0.5); }
 .region-tip { font-weight: 600; }
 .hint {
   position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 500;
