@@ -111,9 +111,12 @@
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
     const fill = !has ? '#f3ede4' : n < 2 ? '#ffc2b3' : n < 4 ? '#ff8a6e' : n < 8 ? '#ff4d2e' : '#c92f17';
+    // 지역 테두리는 그리지 않는다 (해안선이 배경 지도와 이중으로 보이지 않게).
+    // 경계선은 아래 경계선 레이어가 지역끼리 맞닿은 곳에만 그린다. 고른 지역만 테두리를 그린다.
     return {
-      color: sel ? '#2340FF' : '#9c8f80',
-      weight: sel ? 2.6 : 0.6,
+      stroke: sel,
+      color: '#2340FF',
+      weight: 2.6,
       fillColor: fill,
       fillOpacity: has ? 0.72 : 0.35,
     };
@@ -129,10 +132,14 @@
         L.DomEvent.stopPropagation(e);
         openRegion(f, e.latlng);
       });
-      layer.on('mouseover', () => layer.setStyle({ weight: 2, color: '#2340FF' }));
+      layer.on('mouseover', () => layer.setStyle({ stroke: true, weight: 2, color: '#2340FF' }));
       layer.on('mouseout', () => regionLayer.resetStyle(layer));
     },
   }).addTo(map);
+
+  // 경계선: 시군구끼리 맞닿은 곳은 얇고 옅게, 시도 경계는 조금 진하게. 해안선은 배경 지도에 맡긴다.
+  L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#8a7d6e', weight: 0.6, opacity: 0.4 } }).addTo(map);
+  L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#6b5f52', weight: 1.3, opacity: 0.6 } }).addTo(map);
 
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));
