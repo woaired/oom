@@ -29,33 +29,13 @@
     preferCanvas: true,
   });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  // 배경 지도. OSM 공식 서버(tile.openstreetmap.org)는 파일로 연 페이지(Referer 없음)를 차단하고
-  // CARTO는 API 키가 필요해서, 키 없이 쓸 수 있는 서버를 쓴다. 기본 서버가 실패하면 다음 서버로 바꾼다.
-  const BOUNDARY_CREDIT = ' · 경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap';
-  // 기본은 Esri 거리 지도 (바다 위 해상 경계선·뱃길 점선이 거의 없다). 실패하면 OSM 독일 서버 지도.
-  const BASEMAPS = [
-    {
-      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-      opts: { maxZoom: 18, attribution: 'Tiles &copy; Esri' + BOUNDARY_CREDIT },
-    },
-    {
-      url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-      opts: { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' + BOUNDARY_CREDIT },
-    },
-  ];
-  let baseIdx = 0, baseLayer = null;
-  function useBasemap(i) {
-    if (baseLayer) map.removeLayer(baseLayer);
-    baseIdx = i;
-    let errors = 0;
-    baseLayer = L.tileLayer(BASEMAPS[i].url, { ...BASEMAPS[i].opts, className: 'base-tiles' })
-      .on('tileerror', () => {
-        if (++errors >= 4 && baseIdx + 1 < BASEMAPS.length) useBasemap(baseIdx + 1);
-      })
-      .addTo(map);
-    baseLayer.bringToBack();
-  }
-  useBasemap(0);
+  // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 단색, 주변 나라는 옅은 회색 윤곽만.
+  map.attributionControl.setPrefix(false);
+  map.attributionControl.addAttribution('경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap · 주변 나라: Natural Earth');
+  L.geoJSON(window.KOREA_NEIGHBORS, {
+    interactive: false,
+    style: { color: '#b4bcc4', weight: 0.8, opacity: 0.9, fill: false },
+  }).addTo(map);
   map.fitBounds([[33.0, 124.5], [38.7, 131.9]]);
 
   const byCode = new Map();
@@ -106,20 +86,27 @@
     return m;
   };
 
+  // 시도별 은은한 바탕색 (이웃한 시도끼리 다른 색)
+  const SIDO_TINT = {
+    서울특별시: '#f5d3c3', 인천광역시: '#d9e6cf', 경기도: '#f3e5c4', 강원특별자치도: '#e8dccb',
+    충청북도: '#ead8e6', 충청남도: '#d9e6cf', 대전광역시: '#f2cdbd', 세종특별자치시: '#f7e0cd',
+    전북특별자치도: '#f3e5c4', 전남광주통합특별시: '#dbe7d3', 경상북도: '#e1e8cc', 대구광역시: '#f5d3c3',
+    울산광역시: '#f3e5c4', 부산광역시: '#f5d3c3', 경상남도: '#ead8e6', 제주특별자치도: '#f3e5c4',
+  };
+
   function regionStyle(f) {
     const code = f.properties.code;
     const n = state._counts?.get(code) || 0;
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
-    const fill = !has ? '#f3ede4' : n < 2 ? '#ffc2b3' : n < 4 ? '#ff8a6e' : n < 8 ? '#ff4d2e' : '#c92f17';
-    // 지역 테두리는 그리지 않는다 (해안선이 배경 지도와 이중으로 보이지 않게).
-    // 경계선은 아래 경계선 레이어가 지역끼리 맞닿은 곳에만 그린다. 고른 지역만 테두리를 그린다.
+    const fill = !has ? SIDO_TINT[f.properties.sido] || '#f3ede4' : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
+    // 지역 사이는 아래 경계선 레이어의 흰 선으로 나누고, 고른 지역만 코발트 테두리
     return {
       stroke: sel,
       color: '#2340FF',
       weight: 2.6,
       fillColor: fill,
-      fillOpacity: has ? 0.72 : 0.35,
+      fillOpacity: 1,
     };
   }
 
@@ -138,30 +125,65 @@
     },
   }).addTo(map);
 
-  // 경계선: 시군구끼리 맞닿은 곳은 얇고 옅게, 시도 경계는 조금 진하게. 해안선은 배경 지도에 맡긴다.
-  L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#8a7d6e', weight: 0.6, opacity: 0.4 } }).addTo(map);
-  L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#6b5f52', weight: 1.3, opacity: 0.6 } }).addTo(map);
+  // 지역끼리 맞닿은 곳만 흰 선: 시군구는 가늘게, 시도는 굵게
+  L.geoJSON(window.KOREA_LINES.sgg, { interactive: false, style: { color: '#ffffff', weight: 0.9, opacity: 1 } }).addTo(map);
+  L.geoJSON(window.KOREA_LINES.sido, { interactive: false, style: { color: '#ffffff', weight: 2.4, opacity: 1 } }).addTo(map);
 
-  // 섬 이름: 배경 지도에 이름이 안 나오는 섬(예: 여수 안도)도 보이게. 큰 섬은 11단계부터, 작은 섬은 13단계부터
-  map.createPane('islandLabels').style.zIndex = 450;
-  map.getPane('islandLabels').style.pointerEvents = 'none';
-  const islandLabels = L.layerGroup().addTo(map);
-  function drawIslandLabels() {
-    islandLabels.clearLayers();
+  // 이름표: 전국 화면은 시도 이름, 9단계부터 시군구 이름, 11단계부터 섬 이름 (작은 섬은 13단계부터)
+  const SIDO_LABELS = [
+    ['서울', 37.57, 126.99], ['인천', 37.47, 126.45], ['경기', 37.62, 127.47], ['강원', 37.72, 128.38],
+    ['충북', 36.78, 127.78], ['충남', 36.5, 126.82], ['세종', 36.6, 127.25], ['대전', 36.33, 127.4],
+    ['전북', 35.72, 127.12], ['전남광주', 34.88, 126.92], ['경북', 36.35, 128.78], ['대구', 35.85, 128.58],
+    ['울산', 35.56, 129.24], ['부산', 35.17, 129.05], ['경남', 35.3, 128.25], ['제주', 33.38, 126.55],
+  ];
+  map.createPane('labels').style.zIndex = 450;
+  map.getPane('labels').style.pointerEvents = 'none';
+  const labelLayer = L.layerGroup().addTo(map);
+  const sggAnchors = new Map();
+  let placed = [];
+  const addLabel = (lat, lng, text, cls) => {
+    const pt = map.latLngToContainerPoint([lat, lng]);
+    const w = text.length * (cls === 'sido' ? 14 : 11) + 6, h = 16;
+    const box = [pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2];
+    if (placed.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) return;
+    placed.push(box);
+    L.marker([lat, lng], {
+      pane: 'labels',
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({ className: `map-label ${cls}`, html: `<span>${esc(text)}</span>`, iconSize: null }),
+    }).addTo(labelLayer);
+  };
+  function drawLabels() {
+    labelLayer.clearLayers();
+    placed = [];
     const z = map.getZoom();
-    if (z < 11) return;
     const view = map.getBounds().pad(0.2);
+    if (z < 9) {
+      SIDO_LABELS.forEach(([name, lat, lng]) => addLabel(lat, lng, name, 'sido'));
+      return;
+    }
+    for (const f of regionsBySize) {
+      const code = f.properties.code;
+      if (!sggAnchors.has(code)) sggAnchors.set(code, regionAnchor(f));
+      const p = sggAnchors.get(code);
+      // 일반구는 구 이름만 (수원시장안구 → 장안구)
+      if (view.contains(p)) addLabel(p.lat, p.lng, f.properties.name.replace(/^.+시(?=.+구$)/, ''), 'sgg');
+    }
+    if (z < 11) return;
     for (const [, name, lat, lng, , , , , big] of window.KOREA_ISLANDS) {
       if ((!big && z < 13) || !view.contains([lat, lng])) continue;
-      L.marker([lat, lng], {
-        pane: 'islandLabels',
-        interactive: false,
-        keyboard: false,
-        icon: L.divIcon({ className: 'island-label', html: `<span>${esc(name)}</span>`, iconSize: null }),
-      }).addTo(islandLabels);
+      addLabel(lat, lng, name, 'island');
     }
   }
-  map.on('moveend', drawIslandLabels);
+  // 큰 지역 이름이 먼저 자리를 잡도록 면적 순서
+  const ringArea = (r) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return Math.abs(a / 2); };
+  const regionsBySize = window.KOREA_REGIONS.features
+    .map((f) => [f, polysOf(f).reduce((s, p) => s + ringArea(p[0]), 0)])
+    .sort((a, b) => b[1] - a[1])
+    .map(([f]) => f);
+  map.on('moveend', drawLabels);
+  drawLabels();
 
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));
