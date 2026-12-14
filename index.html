@@ -5,28 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>OOM · Only One Map</title>
   <meta name="theme-color" content="#2340FF" />
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261213l" />
-  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261213l" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261213l" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261214a" />
+  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261214a" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261214a" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Jua&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=20261213l" />
+  <link rel="stylesheet" href="css/style.css?v=20261214a" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img src="assets/logo.svg?v=20261213l" alt="" /><b>OOM</b><span>only one map</span></div>
+    <div class="brand"><img src="assets/logo.svg?v=20261214a" alt="" /><b>OOM</b><span>only one map</span></div>
     <div class="album-picker">
       <select id="albumSelect" aria-label="앨범 선택"></select>
       <button id="newAlbumBtn" class="ghost" title="새 앨범">＋ 앨범</button>
     </div>
-    <div class="stats" id="stats"></div>
+    <button class="stats" id="stats" title="우리 기록 보기"></button>
     <div class="top-actions">
+      <button id="bulkBtn" class="ghost bulk-btn" title="휴대폰 사진의 촬영 위치로 지역을 찾아 한꺼번에 넣기">사진 가져오기</button>
       <input id="search" type="search" placeholder="지역·섬 검색 (예: 원주, 안도)" autocomplete="off" />
       <div id="searchResults" class="search-results" hidden></div>
       <button id="menuBtn" class="ghost" title="공유와 백업">⋯</button>
       <div id="menu" class="menu" hidden>
+        <button data-act="card">지도 카드 만들기</button>
         <button data-act="export">앨범 내보내기 (파일)</button>
         <button data-act="import">앨범 가져오기 / 합치기</button>
         <button data-act="rename">앨범 이름 바꾸기</button>
@@ -39,6 +41,9 @@
   <main>
     <div id="map"></div>
     <div class="hint" id="hint">지역이나 섬을 눌러 우리 추억을 채워보세요</div>
+    <div class="flash" id="flash" hidden></div>
+    <div class="legend" id="legend" hidden></div>
+    <div class="toast" id="toast" hidden></div>
   </main>
 
   <!-- 지역 팝업: 누른 지역 모양이 지도에서 커지며 떠오른다 -->
@@ -53,6 +58,7 @@
       <div class="rp-body">
         <div class="panel-sido" id="rpSido"></div>
         <h2 id="rpTitle"></h2>
+        <div class="wish-row" id="wishRow"><button class="wish-btn" id="wishBtn">♡ 가고 싶어요</button><span class="wish-who" id="wishWho"></span><button class="wish-me" id="wishMe" title="사람 바꾸기"></button></div>
         <div class="quota" id="rpQuota"></div>
         <button id="addMemoryBtn" class="primary wide">＋ 이곳에 추억 남기기</button>
         <div id="memoryList" class="memory-list"></div>
@@ -84,6 +90,7 @@
     <form id="memoryForm" method="dialog">
       <h3 id="formTitle">추억 남기기</h3>
       <div class="form-place" id="formPlace"></div>
+      <label id="formAlbumRow" hidden>어느 앨범에 남길까요<select name="album" id="formAlbum"></select></label>
       <label>제목<input name="title" required maxlength="60" placeholder="예: 소금산 출렁다리 건넌 날" /></label>
       <div class="row">
         <label>날짜<input name="date" type="date" required /></label>
@@ -142,13 +149,79 @@
     </form>
   </dialog>
 
+  <!-- 사진 한꺼번에 가져오기 -->
+  <dialog id="bulkDialog">
+    <div class="view">
+      <div class="view-head">
+        <h3>사진 한꺼번에 가져오기</h3>
+        <button class="icon" id="bulkClose" aria-label="닫기">✕</button>
+      </div>
+      <div id="bulkStep1" class="bulk-step">
+        <p class="muted-text">사진에 저장된 촬영 위치와 날짜로 지역을 알아서 찾아 넣어요. 같은 날 같은 지역에서 찍은 사진은 추억 하나로 묶여요. 사진은 이 기기 안에만 저장돼요.</p>
+        <div class="row">
+          <label id="bulkAlbumRow">앨범<select id="bulkAlbum"></select></label>
+          <label>누가<input id="bulkAuthor" maxlength="20" placeholder="예: 지민" /></label>
+        </div>
+        <label class="file-drop">
+          <span>사진·영상 고르기</span>
+          <small>여러 장을 한 번에 골라도 돼요</small>
+          <input id="bulkFiles" type="file" accept="image/*,video/*" multiple />
+        </label>
+      </div>
+      <div id="bulkStep2" class="bulk-step" hidden>
+        <div class="bulk-status" id="bulkStatus"></div>
+        <div class="bulk-list" id="bulkList"></div>
+        <div class="bulk-note" id="bulkNote"></div>
+        <div class="form-actions">
+          <button class="ghost" id="bulkBack">다시 고르기</button>
+          <button class="primary" id="bulkGo">넣기</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 우리 기록: 지도 채우기, 가고 싶은 곳, 한 해 결산 -->
+  <dialog id="bookDialog" class="wide-dialog">
+    <div class="view">
+      <div class="view-head">
+        <div>
+          <div class="panel-sido" id="bookScope"></div>
+          <h3>우리 기록</h3>
+        </div>
+        <button class="icon" id="bookClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="tabs" id="bookTabs">
+        <button data-tab="fill">지도 채우기</button>
+        <button data-tab="wish">가고 싶은 곳</button>
+        <button data-tab="year">한 해 결산</button>
+      </div>
+      <div class="book-body" id="bookBody"></div>
+    </div>
+  </dialog>
+
+  <!-- 지도 카드 -->
+  <dialog id="cardDialog">
+    <div class="view">
+      <div class="view-head">
+        <h3 id="cardTitle">지도 카드</h3>
+        <button class="icon" id="cardClose" aria-label="닫기">✕</button>
+      </div>
+      <img id="cardImg" class="card-img" alt="" />
+      <p class="muted-text">카카오톡이나 인스타그램에 올려보세요. 카드 아래에 OOM 주소가 들어가 있어서 받은 친구가 바로 들어올 수 있어요.</p>
+      <div class="form-actions">
+        <button class="ghost" id="cardSave">이미지 저장</button>
+        <button class="primary" id="cardShare">공유하기</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="data/regions.js?v=20261213l"></script>
-  <script src="data/lines.js?v=20261213l"></script>
-  <script src="data/places.js?v=20261213l"></script>
-  <script src="data/islands.js?v=20261213l"></script>
-  <script src="data/neighbors.js?v=20261213l"></script>
-  <script src="js/db.js?v=20261213l"></script>
-  <script src="js/app.js?v=20261213l"></script>
+  <script src="data/regions.js?v=20261214a"></script>
+  <script src="data/lines.js?v=20261214a"></script>
+  <script src="data/places.js?v=20261214a"></script>
+  <script src="data/islands.js?v=20261214a"></script>
+  <script src="data/neighbors.js?v=20261214a"></script>
+  <script src="js/db.js?v=20261214a"></script>
+  <script src="js/app.js?v=20261214a"></script>
 </body>
 </html>

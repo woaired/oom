@@ -89,6 +89,18 @@
     state.memories.forEach((x) => m.set(x.region, (m.get(x.region) || 0) + 1));
     return m;
   };
+  // 겹쳐보기: 지역마다 추억이 가장 많은 앨범
+  function dominantAlbums() {
+    const per = new Map();
+    state.memories.forEach((x) => {
+      const o = per.get(x.region) || {};
+      o[x.albumId] = (o[x.albumId] || 0) + 1;
+      per.set(x.region, o);
+    });
+    const dom = new Map();
+    per.forEach((o, code) => dom.set(code, Object.entries(o).sort((a, b) => b[1] - a[1])[0][0]));
+    return dom;
+  }
 
   // 도마다 파스텔 색 (맞닿은 도끼리 다른 색). 추억이 생긴 지역은 코발트로 물든다
   const PASTEL = { peach: '#ffdccf', butter: '#ffedb8', mint: '#d6f0df', lilac: '#e6dcf6', pink: '#fbd7e6' };
@@ -99,12 +111,51 @@
     울산광역시: PASTEL.lilac, 부산광역시: PASTEL.peach, 경상남도: PASTEL.mint, 제주특별자치도: PASTEL.butter,
   };
 
+  // 짧은 도 이름 (도장, 카드에 쓰는 이름)
+  const SIDO_SHORT = {
+    서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천', 대전광역시: '대전', 울산광역시: '울산',
+    세종특별자치시: '세종', 경기도: '경기', 강원특별자치도: '강원', 충청북도: '충북', 충청남도: '충남', 전북특별자치도: '전북',
+    전남광주통합특별시: '전남광주', 경상북도: '경북', 경상남도: '경남', 제주특별자치도: '제주',
+  };
+  const sidoShort = (s) => SIDO_SHORT[s] || s.replace(/(특별자치도|특별자치시|특별시|광역시|도)$/, '');
+  const SIDO_TOTAL = {};
+  window.KOREA_REGIONS.features.forEach((f) => (SIDO_TOTAL[f.properties.sido] = (SIDO_TOTAL[f.properties.sido] || 0) + 1));
+  const SIDO_ORDER = Object.keys(SIDO_SHORT).filter((s) => SIDO_TOTAL[s]).concat(Object.keys(SIDO_TOTAL).filter((s) => !SIDO_SHORT[s]));
+  // 도별로 채운 지역 수
+  function sidoProgress(visited = state._counts) {
+    const per = {};
+    SIDO_ORDER.forEach((s) => (per[s] = { t: SIDO_TOTAL[s], v: 0 }));
+    visited.forEach((_, code) => { const f = byCode.get(code); if (f) per[f.properties.sido].v++; });
+    return per;
+  }
+  const doneSidos = () => new Set(Object.entries(sidoProgress()).filter(([, p]) => p.v === p.t).map(([s]) => s));
+
+  // 모든 앨범 겹쳐보기: 앨범마다 색 하나
+  const ALL = '__all__';
+  const ALBUM_COLORS = ['#2340ff', '#ff5a3c', '#12a072', '#e39a00', '#9b4dff', '#ff4f9a'];
+  const albumColor = (id) => ALBUM_COLORS[Math.max(0, state.albums.findIndex((a) => a.id === id)) % ALBUM_COLORS.length];
+  const tint = (hex, t) => {
+    const n = parseInt(hex.slice(1), 16);
+    const m = (c) => Math.round(255 + (c - 255) * t);
+    return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`;
+  };
+  // 지역 색: 추억 없으면 도별 파스텔, 있으면 코발트(겹쳐보기에서는 앨범 색)로 진해진다
+  function fillOf(f, n, has) {
+    const code = f.properties.code;
+    if (!has) return SIDO_COLOR[f.properties.sido] || PASTEL.butter;
+    if (state.overlay) {
+      const c = albumColor(state._dom?.get(code) || state.covers.get(code)?.albumId);
+      return tint(c, n < 2 ? 0.38 : n < 4 ? 0.62 : 1);
+    }
+    return n < 2 ? '#93a1ff' : n < 4 ? '#6b7fff' : n < 8 ? '#4a63ff' : '#2340ff';
+  }
+
   function regionStyle(f) {
     const code = f.properties.code;
     const n = state._counts?.get(code) || 0;
     const sel = state.selected?.feature === f;
     const has = n > 0 || state.covers.has(code);
-    const fill = !has ? SIDO_COLOR[f.properties.sido] || PASTEL.butter : n < 2 ? '#b9c3ff' : n < 4 ? '#8494ff' : n < 8 ? '#4a63ff' : '#2340ff';
+    const fill = fillOf(f, n, has);
     // 지역 사이는 아래 경계선 레이어의 흰 선으로 나누고, 고른 지역만 코발트 테두리
     return {
       stroke: sel,
@@ -192,6 +243,7 @@
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));
 
+  const wishLayer = L.layerGroup().addTo(map);
   const pinLayer = L.layerGroup().addTo(map);
 
   // ---------- 지도 위 사진 ----------
@@ -253,9 +305,45 @@
 
   function refreshMap() {
     state._counts = counts();
+    state._dom = state.overlay ? dominantAlbums() : null;
     regionLayer.setStyle(regionStyle);
     loadPins();
-    $('#stats').innerHTML = `<b>${state._counts.size}</b> / ${TOTAL_REGIONS} 지역 · 추억 <b>${state.memories.length}</b>개`;
+    drawWishes();
+    renderLegend();
+    $('#stats').innerHTML = `<b>${state._counts.size}</b> / ${TOTAL_REGIONS} 지역 · 추억 <b>${state.memories.length}</b>개 <i>기록 보기</i>`;
+  }
+
+  // 겹쳐보기 범례: 앨범 색과 채운 지역 수
+  function renderLegend() {
+    const box = $('#legend');
+    box.hidden = !state.overlay;
+    if (!state.overlay) return;
+    const n = {};
+    state._dom.forEach((id) => (n[id] = (n[id] || 0) + 1));
+    box.innerHTML = state.albums
+      .map((a) => `<span><i style="background:${albumColor(a.id)}"></i>${esc(a.name)} <b>${n[a.id] || 0}곳</b></span>`)
+      .join('');
+  }
+
+  // ---------- 알림 ----------
+  let toastTimer;
+  function toast(html, ms = 3600) {
+    const t = $('#toast');
+    t.innerHTML = html;
+    t.hidden = false;
+    t.classList.remove('show');
+    void t.offsetWidth;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.hidden = true), ms);
+  }
+  // 저장 뒤: 도 하나를 다 채웠으면 도장 알림
+  function celebrate(prevDone) {
+    const fresh = [...doneSidos()].filter((s) => !prevDone.has(s));
+    if (fresh.length) {
+      toast(fresh.map((s) => `<span class="seal-mini">${esc(sidoShort(s))}</span>`).join('') +
+        `<b>${fresh.map(sidoShort).join(', ')} 도장 완성!</b><br>${fresh.length > 1 ? '모두' : ''} 빠짐없이 다 채웠어요`, 5000);
+    }
   }
 
   // ---------- 미디어 URL 캐시 ----------
@@ -274,10 +362,11 @@
   }
 
   // ---------- 개수 제한: 한 사람당 한 지역에 사진 10장, 영상 3개 ----------
-  function usage(code, author, excludeMemoryId) {
+  function usage(code, author, excludeMemoryId, albumId) {
     const u = { image: 0, video: 0 };
     state.memories.forEach((m) => {
       if (m.region !== code || m.id === excludeMemoryId || (m.author || '').trim() !== author) return;
+      if (albumId && m.albumId !== albumId) return;
       (m.media || []).forEach((x) => u[kindOf(x.type)]++);
     });
     return u;
@@ -354,7 +443,10 @@
     state.selected = { feature, latlng, fromSea };
     [prev, feature].forEach((f) => f && regionLayer.resetStyle(layerByCode.get(f.properties.code)));
     $('#hint').hidden = true;
-    $('#rpSido').textContent = feature.properties.sido;
+    const sp = sidoProgress()[feature.properties.sido];
+    $('#rpSido').textContent = `${feature.properties.sido} · ${sp.t}곳 중 ${sp.v}곳 채움`;
+    $('#coverBtn').hidden = state.overlay;
+    $('#wishRow').hidden = state.overlay;
     $('#rpTitle').innerHTML = esc(feature.properties.name) + (fromSea ? ' <small>인근 섬·바다</small>' : '');
     await drawShape(feature);
     renderRegion();
@@ -399,9 +491,10 @@
     const list = state.memories
       .filter((m) => m.region === code)
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    renderWish();
 
-    // 사람별 사용량
-    const authors = [...new Set(list.map((m) => (m.author || '').trim()).filter(Boolean))];
+    // 사람별 사용량 (겹쳐보기에서는 앨범마다 달라서 생략)
+    const authors = state.overlay ? [] : [...new Set(list.map((m) => (m.author || '').trim()).filter(Boolean))];
     $('#rpQuota').innerHTML = authors
       .map((a) => {
         const u = usage(code, a);
@@ -425,12 +518,86 @@
         <div class="thumb">${thumb ? `<img src="${thumb}" alt="">` : nVideo ? '🎬' : '📝'}</div>
         <div class="info">
           <div class="t">${esc(m.title)}</div>
-          <div class="d">${esc(m.date)}${m.author ? ' · ' + esc(m.author) : ''}</div>
+          <div class="d">${state.overlay ? albumTag(m.albumId) : ''}${esc(m.date)}${m.author ? ' · ' + esc(m.author) : ''}</div>
           <div class="c">${[nPhoto && `사진 ${nPhoto}`, nVideo && `영상 ${nVideo}`].filter(Boolean).join(' · ')}</div>
         </div>`;
       el.onclick = () => openView(m);
       box.appendChild(el);
     }
+  }
+
+  const albumTag = (id) => {
+    const a = state.albums.find((x) => x.id === id);
+    return a ? `<span class="atag" style="--c:${albumColor(id)}">${esc(a.name)}</span>` : '';
+  };
+
+  // ---------- 가고 싶은 곳 (찜) ----------
+  // 앨범 안에 지역코드별로 찜한 사람 이름을 저장한다: album.wishes = { 코드: ['지민', '민수'] }
+  const wishesOf = (code) => state.album?.wishes?.[code] || [];
+  const visitedCode = (code) => state._counts?.has(code) || state.covers.has(code);
+  function whoAmI() {
+    let n = localStorage.getItem('lastAuthor');
+    if (!n) {
+      n = prompt('누가 찜하나요? 이름을 적어주세요 (예: 지민)')?.trim();
+      if (n) localStorage.setItem('lastAuthor', n);
+    }
+    return n || null;
+  }
+  function renderWish() {
+    if (state.overlay || !state.selected) return;
+    const code = state.selected.feature.properties.code;
+    const list = wishesOf(code);
+    const mine = list.includes(localStorage.getItem('lastAuthor'));
+    const again = state._counts?.has(code);
+    const btn = $('#wishBtn');
+    btn.textContent = `${mine ? '♥' : '♡'} ${again ? '또 가고 싶어요' : '가고 싶어요'}`;
+    btn.classList.toggle('on', mine);
+    const me = localStorage.getItem('lastAuthor');
+    $('#wishMe').textContent = me ? `나: ${me}` : '';
+    $('#wishWho').innerHTML = !list.length ? ''
+      : list.length > 1 ? `<b>${list.map(esc).join(' · ')}</b> 모두 가고 싶어 해요`
+      : `<b>${esc(list[0])}</b>님이 가고 싶어 해요`;
+  }
+  async function toggleWish() {
+    const who = whoAmI();
+    if (!who) return;
+    const f = state.selected.feature;
+    const code = f.properties.code;
+    const wishes = { ...(state.album.wishes || {}) };
+    const set = new Set(wishes[code] || []);
+    const adding = !set.has(who);
+    adding ? set.add(who) : set.delete(who);
+    if (set.size) wishes[code] = [...set];
+    else delete wishes[code];
+    state.album = { ...state.album, wishes };
+    state.albums = state.albums.map((a) => (a.id === state.album.id ? state.album : a));
+    await DB.putAlbum(state.album);
+    renderWish();
+    drawWishes();
+    const others = [...set].filter((n) => n !== who);
+    if (adding && others.length) {
+      toast(`<b>${others.map(esc).join(', ')}</b>님도 가고 싶어 했어요<br>같이 가고 싶은 곳: <b>${esc(shortName(f.properties.name))}</b>`, 5000);
+    }
+  }
+  $('#wishBtn').onclick = toggleWish;
+  // 이 기기를 쓰는 사람 바꾸기 (앱에서는 카카오 로그인으로 대신한다)
+  $('#wishMe').onclick = () => {
+    const n = prompt('지금 이 기기를 쓰는 사람 이름', localStorage.getItem('lastAuthor') || '')?.trim();
+    if (n) { localStorage.setItem('lastAuthor', n); renderWish(); }
+  };
+  // 아직 안 가본 찜한 지역에 작은 하트. 둘 이상이 찜하면 코발트 하트
+  function drawWishes() {
+    wishLayer.clearLayers();
+    if (state.overlay || !state.album) return;
+    Object.entries(state.album.wishes || {}).forEach(([code, list]) => {
+      const f = byCode.get(code);
+      if (!f || !list.length || visitedCode(code)) return;
+      const both = list.length > 1;
+      L.marker(regionAnchor(f), {
+        icon: L.divIcon({ className: `wish-pin${both ? ' both' : ''}`, html: '<span>♥</span>', iconSize: [20, 20], iconAnchor: [10, 25] }),
+        title: `${f.properties.name} · ${list.join(', ')} 가고 싶어 함`,
+      }).on('click', () => openRegion(f, regionAnchor(f))).addTo(wishLayer);
+    });
   }
 
   // ---------- 대표 사진 ----------
@@ -495,12 +662,14 @@
   };
 
   async function loadCovers() {
-    const list = await DB.listCovers(state.album.id);
+    const list = state.overlay ? await DB.listAllCovers() : await DB.listCovers(state.album.id);
     // 추억에서 고른 대표 사진인데 그 추억이 지워졌으면 대표 사진도 정리
     const alive = new Set(state.memories.flatMap((m) => (m.media || []).map((x) => x.id)));
+    const ids = new Set(state.albums.map((a) => a.id));
     state.covers = new Map();
     for (const c of list) {
-      if (!c.own && !alive.has(c.mediaId)) { await DB.deleteCover(c.id); continue; }
+      if (!c.own && !alive.has(c.mediaId)) { if (!state.overlay) await DB.deleteCover(c.id); continue; }
+      if (state.overlay && (!ids.has(c.albumId) || state.covers.has(c.code))) continue;
       state.covers.set(c.code, c);
     }
   }
@@ -509,11 +678,12 @@
   const memoryDialog = $('#memoryDialog');
   const form = $('#memoryForm');
   const formCode = () => (state.editing ? state.editing.region : state.selected.feature.properties.code);
+  const formAlbumId = () => state.editing?.albumId || (state.overlay ? $('#formAlbum').value : state.album.id);
 
   // 지금 폼 기준 이 사람의 사용량 (저장된 다른 추억 + 남겨둔 기존 파일 + 새로 고른 파일)
   function formUsage() {
     const author = form.author.value.trim();
-    const u = usage(formCode(), author, state.editing?.id);
+    const u = usage(formCode(), author, state.editing?.id, formAlbumId());
     [...state.keptMedia, ...state.pendingFiles].forEach((x) => u[kindOf(x.type)]++);
     return { author, u };
   }
@@ -537,6 +707,8 @@
     form.date.value = memory?.date || new Date().toISOString().slice(0, 10);
     form.author.value = memory?.author || localStorage.getItem('lastAuthor') || '';
     form.note.value = memory?.note || '';
+    $('#formAlbumRow').hidden = !state.overlay || !!memory;
+    $('#formAlbum').innerHTML = state.albums.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
     $('#authorList').innerHTML = [...new Set(state.memories.map((m) => m.author).filter(Boolean))]
       .map((a) => `<option value="${esc(a)}">`).join('');
     renderPreview();
@@ -547,6 +719,7 @@
   $('#addMemoryBtn').onclick = () => openForm();
   $('#formCancel').onclick = () => memoryDialog.close();
   form.author.addEventListener('input', renderFormQuota);
+  $('#formAlbum').addEventListener('change', renderFormQuota);
 
   form.files.addEventListener('change', () => {
     const picked = [...form.files.files];
@@ -631,7 +804,7 @@
       const sel = state.selected;
       const memory = {
         id: old?.id || DB.uid(),
-        albumId: state.album.id,
+        albumId: formAlbumId(),
         region: old?.region || sel.feature.properties.code,
         lat: old?.lat ?? sel.latlng.lat,
         lng: old?.lng ?? sel.latlng.lng,
@@ -644,8 +817,10 @@
         updatedAt: Date.now(),
       };
       localStorage.setItem('lastAuthor', author);
+      const prevDone = doneSidos();
       await DB.putMemory(memory);
       await loadMemories();
+      celebrate(prevDone);
       memoryDialog.close();
       if (popOpen && state.selected?.feature.properties.code === memory.region) {
         await drawShape(state.selected.feature);
@@ -708,8 +883,9 @@
       state.albums = [a];
     }
     const id = selectId || localStorage.getItem('albumId');
-    state.album = state.albums.find((a) => a.id === id) || state.albums[0];
-    localStorage.setItem('albumId', state.album.id);
+    state.overlay = id === ALL && state.albums.length > 1;
+    state.album = state.overlay ? null : state.albums.find((a) => a.id === id) || state.albums[0];
+    localStorage.setItem('albumId', state.overlay ? ALL : state.album.id);
     const sel = $('#albumSelect');
     sel.innerHTML = '';
     state.albums.forEach((a) => {
@@ -718,13 +894,23 @@
       o.textContent = `${ALBUM_EMOJI[a.type] || '📒'} ${a.name}`;
       sel.appendChild(o);
     });
-    sel.value = state.album.id;
-    document.body.dataset.theme = state.album.type;
+    if (state.albums.length > 1) {
+      const o = document.createElement('option');
+      o.value = ALL;
+      o.textContent = '🗺 모든 앨범 겹쳐보기';
+      sel.appendChild(o);
+    }
+    sel.value = state.overlay ? ALL : state.album.id;
+    document.body.dataset.theme = state.overlay ? 'all' : state.album.type;
+    document.body.classList.toggle('overlay', state.overlay);
     await loadMemories();
   }
 
   async function loadMemories() {
-    state.memories = await DB.listMemories(state.album.id);
+    if (state.overlay) {
+      const ids = new Set(state.albums.map((a) => a.id));
+      state.memories = (await DB.listAllMemories()).filter((m) => ids.has(m.albumId));
+    } else state.memories = await DB.listMemories(state.album.id);
     await loadCovers();
     refreshMap();
   }
@@ -764,6 +950,8 @@
     const act = e.target.dataset.act;
     if (!act) return;
     menu.hidden = true;
+    if (act === 'card') return openCard('map');
+    if (state.overlay) return alert('위에서 앨범을 하나 골라주세요. 겹쳐보기에서는 보기만 할 수 있어요.');
     if (act === 'export') {
       const ids = new Set();
       state.memories.forEach((m) => (m.media || []).forEach((x) => ids.add(x.id)));
@@ -981,8 +1169,492 @@
   results.addEventListener('click', (e) => e.stopPropagation());
   document.addEventListener('click', (e) => { if (e.target !== search) results.hidden = true; });
 
+  // ---------- 사진 한꺼번에 가져오기 ----------
+  // 사진 속 촬영 정보(EXIF)에서 위치·날짜를 읽는다. JPEG와 HEIC 모두 'Exif' 표시 뒤에 같은 구조가 들어 있다.
+  function parseTiff(b, t) {
+    const le = b[t] === 0x49;
+    if (!le && b[t] !== 0x4d) return null;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const u16 = (o) => dv.getUint16(t + o, le);
+    const u32 = (o) => dv.getUint32(t + o, le);
+    if (u16(2) !== 42) return null;
+    const ifd = (o) => {
+      const out = {};
+      const n = u16(o);
+      for (let i = 0; i < n; i++) {
+        const e = o + 2 + i * 12;
+        out[u16(e)] = { count: u32(e + 4), at: e + 8 };
+      }
+      return out;
+    };
+    const ascii = (en) => {
+      const off = en.count > 4 ? u32(en.at) : en.at;
+      let str = '';
+      for (let i = 0; i < en.count - 1; i++) str += String.fromCharCode(b[t + off + i]);
+      return str;
+    };
+    const rationals = (en) => {
+      const off = u32(en.at), r = [];
+      for (let i = 0; i < en.count; i++) { const den = u32(off + i * 8 + 4); r.push(den ? u32(off + i * 8) / den : 0); }
+      return r;
+    };
+    const res = {};
+    const ifd0 = ifd(u32(4));
+    try {
+      const ex = ifd0[0x8769] ? ifd(u32(ifd0[0x8769].at)) : {};
+      const dt = ex[0x9003] || ex[0x9004] || ifd0[0x0132];
+      const m = dt && ascii(dt).match(/^(\d{4}):(\d{2}):(\d{2})/);
+      if (m && m[1] !== '0000') res.date = `${m[1]}-${m[2]}-${m[3]}`;
+    } catch {}
+    try {
+      const gp = ifd0[0x8825] ? ifd(u32(ifd0[0x8825].at)) : {};
+      if (gp[2] && gp[4]) {
+        const deg = (a) => a[0] + a[1] / 60 + a[2] / 3600;
+        let lat = deg(rationals(gp[2])), lng = deg(rationals(gp[4]));
+        if (gp[1] && ascii(gp[1]) === 'S') lat = -lat;
+        if (gp[3] && ascii(gp[3]) === 'W') lng = -lng;
+        if (lat || lng) Object.assign(res, { lat, lng });
+      }
+    } catch {}
+    return res;
+  }
+  async function readMeta(file) {
+    if (file.type.startsWith('video')) {
+      // 휴대폰 영상: 파일 앞뒤에 "+37.5665+126.9780/" 같은 위치 글자가 들어 있다
+      const MB = 2 << 20;
+      const parts = [file.slice(0, MB)];
+      if (file.size > MB) parts.push(file.slice(-MB));
+      for (const p of parts) {
+        const str = new TextDecoder('latin1').decode(await p.arrayBuffer());
+        const m = str.match(/([+-]\d{2}\.\d{3,})([+-]\d{3}\.\d{3,})/);
+        if (m) return { lat: +m[1], lng: +m[2] };
+      }
+      return {};
+    }
+    const heic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+    const b = new Uint8Array(await file.slice(0, heic ? file.size : 512 * 1024).arrayBuffer());
+    for (let i = 0; i < b.length - 14; i++) {
+      if (b[i] === 0x45 && b[i + 1] === 0x78 && b[i + 2] === 0x69 && b[i + 3] === 0x66 && b[i + 4] === 0 && b[i + 5] === 0) {
+        try { const r = parseTiff(b, i + 6); if (r) return r; } catch {}
+      }
+    }
+    return {};
+  }
+  const localDate = (ms) => { const d = new Date(ms); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const inKorea = (lat, lng) => lat > 32.8 && lat < 38.9 && lng > 124 && lng < 132.1;
+  const dateKo = (d) => { const [y, m, dd] = d.split('-'); return `${y}년 ${+m}월 ${+dd}일`; };
+
+  const bulkDialog = $('#bulkDialog');
+  const bulk = { items: [], loose: [], abroad: 0, looseCode: '', off: new Set(), groups: [] };
+  $('#bulkBtn').onclick = () => {
+    $('#bulkStep1').hidden = false;
+    $('#bulkStep2').hidden = true;
+    const sel = $('#bulkAlbum');
+    sel.innerHTML = state.albums.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+    sel.value = state.album?.id || state.albums[0].id;
+    $('#bulkAlbumRow').hidden = state.albums.length < 2;
+    $('#bulkAuthor').value = localStorage.getItem('lastAuthor') || '';
+    bulkDialog.showModal();
+  };
+  $('#bulkClose').onclick = () => bulkDialog.close();
+  $('#bulkBack').onclick = () => { $('#bulkStep1').hidden = false; $('#bulkStep2').hidden = true; };
+  $('#bulkFiles').addEventListener('change', async (e) => {
+    const files = [...e.target.files].filter((f) => /^(image|video)\//.test(f.type));
+    e.target.value = '';
+    if (!files.length) return;
+    const author = $('#bulkAuthor').value.trim();
+    if (!author) { alert('누가 올리는지 먼저 적어주세요.'); $('#bulkAuthor').focus(); return; }
+    Object.assign(bulk, { items: [], loose: [], abroad: 0, looseCode: '', off: new Set(), author, albumId: $('#bulkAlbum').value });
+    bulk.existing = await DB.listMemories(bulk.albumId);
+    $('#bulkStep1').hidden = true;
+    $('#bulkStep2').hidden = false;
+    $('#bulkList').innerHTML = '';
+    $('#bulkNote').innerHTML = '';
+    $('#bulkGo').disabled = true;
+    for (let i = 0; i < files.length; i++) {
+      $('#bulkStatus').textContent = `사진 살펴보는 중… ${i + 1} / ${files.length}`;
+      const file = files[i];
+      const meta = await readMeta(file).catch(() => ({}));
+      const date = meta.date || localDate(file.lastModified);
+      if (meta.lat == null) bulk.loose.push({ file, date });
+      else if (!inKorea(meta.lat, meta.lng)) bulk.abroad++;
+      else bulk.items.push({ file, date, lat: meta.lat, lng: meta.lng, code: regionAt(L.latLng(meta.lat, meta.lng)).properties.code });
+    }
+    renderBulk();
+  });
+
+  // 같은 날 + 같은 지역 = 추억 하나. 한 사람당 한 지역에 사진 10장·영상 3개까지만 담는다
+  function renderBulk() {
+    const items = bulk.items.concat(bulk.looseCode ? bulk.loose.map((x) => ({ ...x, code: bulk.looseCode })) : []);
+    const map0 = new Map();
+    items.sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
+      const k = `${x.code}|${x.date}`;
+      if (!map0.has(k)) map0.set(k, { key: k, code: x.code, date: x.date, files: [], pts: [], cut: 0 });
+      map0.get(k).files.push(x.file);
+      if (x.lat != null) map0.get(k).pts.push([x.lat, x.lng]);
+    });
+    const used = new Map();
+    let cut = 0;
+    bulk.groups = [...map0.values()];
+    bulk.groups.forEach((g) => {
+      if (!used.has(g.code)) {
+        const u = { image: 0, video: 0 };
+        bulk.existing.forEach((m) => m.region === g.code && (m.author || '').trim() === bulk.author && (m.media || []).forEach((x) => u[kindOf(x.type)]++));
+        used.set(g.code, u);
+      }
+      const u = used.get(g.code);
+      g.keep = g.files.filter((f) => {
+        const k = kindOf(f.type);
+        if (u[k] >= LIMIT[k]) { cut++; return false; }
+        u[k]++;
+        return true;
+      });
+    });
+    bulk.groups = bulk.groups.filter((g) => g.keep.length);
+    const list = $('#bulkList');
+    list.innerHTML = '';
+    bulk.groups.forEach((g) => {
+      const f = byCode.get(g.code);
+      const img = g.keep.find((x) => kindOf(x.type) === 'image');
+      if (img && !img._url) img._url = URL.createObjectURL(img);
+      const ni = g.keep.filter((x) => kindOf(x.type) === 'image').length, nv = g.keep.length - ni;
+      const row = document.createElement('label');
+      row.className = 'bulk-row';
+      row.innerHTML = `<input type="checkbox" ${bulk.off.has(g.key) ? '' : 'checked'} />
+        <span class="bt">${img ? `<img src="${img._url}" alt="">` : '<i>🎬</i>'}</span>
+        <span class="bi"><b>${esc(shortName(f.properties.name))}</b> <small>${esc(sidoShort(f.properties.sido))} · ${dateKo(g.date)}</small></span>
+        <span class="bn">${[ni && `사진 ${ni}`, nv && `영상 ${nv}`].filter(Boolean).join(' · ')}</span>`;
+      row.querySelector('input').onchange = (ev) => { ev.target.checked ? bulk.off.delete(g.key) : bulk.off.add(g.key); updateBulkGo(); };
+      list.appendChild(row);
+    });
+    const notes = [];
+    if (bulk.loose.length) {
+      const opts = regionsSorted.map((f) => `<option value="${f.properties.code}" ${f.properties.code === bulk.looseCode ? 'selected' : ''}>${esc(sidoShort(f.properties.sido))} ${esc(f.properties.name)}</option>`).join('');
+      notes.push(`<div class="loose">위치 정보가 없는 사진·영상 <b>${bulk.loose.length}개</b>
+        <select id="looseSel"><option value="">넣지 않기</option>${opts}</select></div>`);
+    }
+    if (bulk.abroad) notes.push(`한국 밖에서 찍은 사진 ${bulk.abroad}장은 뺐어요.`);
+    if (cut) notes.push(`한 사람당 한 지역에 사진 ${LIMIT.image}장·영상 ${LIMIT.video}개까지라 ${cut}개는 뺐어요.`);
+    $('#bulkNote').innerHTML = notes.map((n) => `<p>${n}</p>`).join('');
+    const ls = $('#looseSel');
+    if (ls) ls.onchange = () => { bulk.looseCode = ls.value; renderBulk(); };
+    const regions = new Set(bulk.groups.map((g) => g.code)).size;
+    $('#bulkStatus').innerHTML = bulk.groups.length
+      ? `<b>${regions}곳</b>에서 찍은 사진을 찾았어요. 추억 ${bulk.groups.length}개로 묶었어요.`
+      : '지역을 찾은 사진이 없어요. 위치 정보가 없는 사진은 아래에서 지역을 골라 넣을 수 있어요.';
+    updateBulkGo();
+  }
+  const regionsSorted = window.KOREA_REGIONS.features.slice().sort((a, b) =>
+    SIDO_ORDER.indexOf(a.properties.sido) - SIDO_ORDER.indexOf(b.properties.sido) || a.properties.name.localeCompare(b.properties.name, 'ko'));
+  function updateBulkGo() {
+    const n = bulk.groups.filter((g) => !bulk.off.has(g.key)).length;
+    $('#bulkGo').disabled = !n;
+    $('#bulkGo').textContent = n ? `추억 ${n}개 넣기` : '넣기';
+  }
+  $('#bulkGo').onclick = async () => {
+    const groups = bulk.groups.filter((g) => !bulk.off.has(g.key));
+    const btn = $('#bulkGo');
+    btn.disabled = true;
+    const prevDone = doneSidos();
+    const before = new Set(state._counts.keys());
+    try {
+      let i = 0;
+      for (const g of groups) {
+        btn.textContent = `넣는 중… ${++i} / ${groups.length}`;
+        const media = [];
+        for (const file of g.keep) {
+          const id = DB.uid();
+          await DB.putMedia({ id, blob: file, type: file.type });
+          media.push({ id, type: file.type, name: file.name });
+        }
+        const f = byCode.get(g.code);
+        const at = g.pts.length
+          ? { lat: g.pts.reduce((s, p) => s + p[0], 0) / g.pts.length, lng: g.pts.reduce((s, p) => s + p[1], 0) / g.pts.length }
+          : regionAnchor(f);
+        const [, mm, dd] = g.date.split('-');
+        await DB.putMemory({
+          id: DB.uid(), albumId: bulk.albumId, region: g.code, lat: at.lat, lng: at.lng,
+          title: `${+mm}월 ${+dd}일의 ${shortName(f.properties.name)}`, date: g.date, author: bulk.author, note: '',
+          media, source: 'bulk', createdAt: Date.now(), updatedAt: Date.now(),
+        });
+      }
+      localStorage.setItem('lastAuthor', bulk.author);
+      bulkDialog.close();
+      await closeRegion();
+      if (!state.overlay && state.album.id !== bulk.albumId) await loadAlbums(bulk.albumId);
+      else await loadMemories();
+      const codes = [...new Set(groups.map((g) => g.code))];
+      const fresh = codes.filter((c) => !before.has(c)).length;
+      map.fitBounds(L.latLngBounds(codes.map((c) => regionAnchor(byCode.get(c)))).pad(0.3), { maxZoom: 10 });
+      toast(`추억 <b>${groups.length}개</b>를 넣었어요${fresh ? `<br>새로 채운 곳 <b>${fresh}곳</b>` : ''}`);
+      setTimeout(() => celebrate(prevDone), 3800);
+    } catch (err) {
+      alert('넣지 못했어요: ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  // ---------- 우리 기록: 지도 채우기 · 가고 싶은 곳 · 한 해 결산 ----------
+  const bookDialog = $('#bookDialog');
+  let bookTab = 'fill', bookYear = null;
+  $('#stats').onclick = () => openBook('fill');
+  $('#bookClose').onclick = () => bookDialog.close();
+  $('#bookTabs').onclick = (e) => { const t = e.target.dataset.tab; if (t) openBook(t); };
+  function openBook(tab) {
+    bookTab = tab;
+    $('#bookScope').textContent = state.overlay ? '모든 앨범' : state.album.name;
+    $('#bookTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    const body = $('#bookBody');
+    body.innerHTML = tab === 'fill' ? fillHtml() : tab === 'wish' ? wishHtml() : yearHtml();
+    body.querySelectorAll('[data-sido]').forEach((el) => (el.onclick = () => {
+      bookDialog.close();
+      const fs = window.KOREA_REGIONS.features.filter((f) => f.properties.sido === el.dataset.sido);
+      map.fitBounds(L.latLngBounds(fs.map((f) => layerByCode.get(f.properties.code).getBounds())), { padding: [30, 30] });
+    }));
+    body.querySelectorAll('[data-code]').forEach((el) => (el.onclick = () => {
+      bookDialog.close();
+      const f = byCode.get(el.dataset.code);
+      map.fitBounds(layerByCode.get(f.properties.code).getBounds(), { padding: [60, 60], animate: false });
+      openRegion(f, regionAnchor(f));
+    }));
+    body.querySelectorAll('[data-card]').forEach((el) => (el.onclick = () => openCard(el.dataset.card, bookYear)));
+    const ys = $('#yearSel');
+    if (ys) ys.onchange = () => { bookYear = ys.value; openBook('year'); };
+    if (!bookDialog.open) bookDialog.showModal();
+  }
+
+  function fillHtml() {
+    const per = sidoProgress();
+    const v = state._counts.size;
+    const pct = Math.round((v / TOTAL_REGIONS) * 1000) / 10;
+    const stamps = SIDO_ORDER.map((s) => {
+      const p = per[s];
+      const cls = p.v === p.t ? 'done' : p.v ? 'some' : '';
+      return `<button class="stamp ${cls}" data-sido="${esc(s)}">
+        <span class="seal"><b>${esc(sidoShort(s))}</b>${p.v === p.t ? '<small>완료</small>' : ''}</span>
+        <span class="cnt">${p.v} / ${p.t}</span>
+        <span class="mini"><i style="width:${(p.v / p.t) * 100}%"></i></span></button>`;
+    }).join('');
+    const done = Object.values(per).filter((p) => p.v === p.t).length;
+    return `<div class="fill-top"><div class="big"><b>${v}</b><span> / ${TOTAL_REGIONS}곳</span></div><div class="pct">${pct}%</div></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <p class="muted-text">도 하나를 빠짐없이 채우면 도장이 찍혀요. 지금까지 도장 <b>${done}개</b>. 도장을 누르면 그 도로 이동해요.</p>
+      <div class="stamps">${stamps}</div>
+      <button class="primary wide" data-card="map">지도 카드 만들기</button>`;
+  }
+
+  function wishHtml() {
+    if (state.overlay) return '<div class="empty">가고 싶은 곳은 앨범마다 따로 모아요.<br>위에서 앨범을 하나 골라주세요.</div>';
+    const rows = Object.entries(state.album.wishes || {}).filter(([c, l]) => byCode.get(c) && l.length);
+    if (!rows.length) return '<div class="empty">아직 찜한 곳이 없어요.<br>지도에서 지역을 누르고 <b>♡ 가고 싶어요</b>를 눌러보세요.<br>둘 다 찜한 곳은 따로 모아 보여드려요.</div>';
+    const item = ([c, l]) => {
+      const f = byCode.get(c);
+      return `<button class="wish-item" data-code="${c}"><span><b>${esc(shortName(f.properties.name))}</b> <small>${esc(sidoShort(f.properties.sido))}</small></span><span class="who">${l.map(esc).join(' · ')}</span></button>`;
+    };
+    const both = rows.filter(([c, l]) => l.length > 1 && !visitedCode(c));
+    const one = rows.filter(([c, l]) => l.length === 1 && !visitedCode(c));
+    const went = rows.filter(([c]) => visitedCode(c));
+    const sec = (title, list, cls = '') => (list.length ? `<h4 class="${cls}">${title} <small>${list.length}곳</small></h4><div class="wish-list">${list.map(item).join('')}</div>` : '');
+    return sec('♥ 같이 가고 싶은 곳', both, 'both') + sec('찜한 곳', one) + sec('다녀온 찜', went, 'went') +
+      (both.length ? '' : '<p class="muted-text">두 사람 이상이 같은 지역을 찜하면 여기 맨 위에 모여요.</p>');
+  }
+
+  function yearStats(year) {
+    const mems = state.memories.filter((m) => m.date?.startsWith(year));
+    const first = new Map();
+    state.memories.forEach((m) => { if (m.date && (!first.has(m.region) || m.date < first.get(m.region))) first.set(m.region, m.date); });
+    const regionN = new Map();
+    mems.forEach((m) => regionN.set(m.region, (regionN.get(m.region) || 0) + 1));
+    const top = [...regionN].sort((a, b) => b[1] - a[1])[0];
+    const months = Array(12).fill(0);
+    mems.forEach((m) => months[+m.date.slice(5, 7) - 1]++);
+    const media = mems.flatMap((m) => m.media || []);
+    return {
+      mems, regionN, top, months,
+      fresh: [...first].filter(([, d]) => d.startsWith(year)).length,
+      photos: media.filter((x) => kindOf(x.type) === 'image').length,
+      videos: media.filter((x) => kindOf(x.type) === 'video').length,
+      people: [...new Set(mems.map((m) => m.author).filter(Boolean))],
+    };
+  }
+  function yearHtml() {
+    const years = [...new Set(state.memories.map((m) => m.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
+    if (!years.length) return '<div class="empty">아직 추억이 없어요. 추억이 쌓이면 한 해를 정리해 드릴게요.</div>';
+    if (!years.includes(bookYear)) bookYear = years.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : years[0];
+    const st = yearStats(bookYear);
+    const max = Math.max(...st.months, 1);
+    const topF = st.top && byCode.get(st.top[0]);
+    return `<div class="year-head"><select id="yearSel">${years.map((y) => `<option ${y === bookYear ? 'selected' : ''}>${y}</option>`).join('')}</select><span>우리의 한 해</span></div>
+      <div class="year-grid">
+        <div><small>다녀온 곳</small><b>${st.regionN.size}<i>곳</i></b></div>
+        <div><small>처음 가본 곳</small><b>${st.fresh}<i>곳</i></b></div>
+        <div><small>추억</small><b>${st.mems.length}<i>개</i></b></div>
+        <div><small>사진 · 영상</small><b>${st.photos}<i>·</i>${st.videos}</b></div>
+      </div>
+      ${topF ? `<button class="year-top" data-code="${topF.properties.code}"><small>가장 많이 간 곳</small><b>${esc(shortName(topF.properties.name))}</b><span>${st.top[1]}번</span></button>` : ''}
+      <div class="months">${st.months.map((n, i) => `<div><i style="height:${(n / max) * 100}%" title="${n}개"></i><small>${i + 1}</small></div>`).join('')}</div>
+      ${st.people.length ? `<p class="muted-text">함께 남긴 사람: <b>${st.people.map(esc).join(', ')}</b></p>` : ''}
+      <button class="primary wide" data-card="year">${bookYear} 결산 카드 만들기</button>`;
+  }
+
+  // ---------- 지도 카드 (이미지로 만들어 공유) ----------
+  const cardDialog = $('#cardDialog');
+  let cardFile = null;
+  $('#cardClose').onclick = () => cardDialog.close();
+  const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+
+  async function drawCard(mode, year) {
+    await Promise.all([document.fonts.load('40px Jua'), document.fonts.load('800 40px "Bricolage Grotesque"')]).catch(() => {});
+    const W = 1080, H = 1350;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f6f1e7';
+    g.fillRect(0, 0, W, H);
+    const st = mode === 'year' ? yearStats(year) : null;
+    const cnt = st ? st.regionN : state._counts;
+
+    // 머리: 로고 + 제목
+    const logo = await loadImg('assets/logo.svg');
+    // 로고는 작은 캔버스에 먼저 그려서 이미지 저장이 막히지 않는지 확인한 뒤 붙인다
+    if (logo) {
+      const lc = document.createElement('canvas');
+      lc.width = lc.height = 128;
+      lc.getContext('2d').drawImage(logo, 0, 0, 128, 128);
+      try { lc.getContext('2d').getImageData(0, 0, 1, 1); g.drawImage(lc, 70, 64, 64, 64); } catch {}
+    }
+    g.fillStyle = '#1b1b1b';
+    g.font = '800 40px "Bricolage Grotesque", sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText('OOM', 148, 98);
+    g.fillStyle = '#ff4d2e';
+    g.font = '22px Jua, sans-serif';
+    g.textAlign = 'right';
+    g.fillText('only one map', W - 70, 98);
+    g.textAlign = 'left';
+    const title = mode === 'year' ? `${year} 우리의 한 해` : state.overlay ? '우리의 모든 지도' : state.album.name;
+    let fs = 66;
+    g.font = `${fs}px Jua, sans-serif`;
+    while (g.measureText(title).width > W - 140 && fs > 36) g.font = `${(fs -= 4)}px Jua, sans-serif`;
+    g.fillStyle = '#1b1b1b';
+    g.fillText(title, 70, 196);
+    g.fillStyle = '#8a7d6e';
+    g.font = '32px Jua, sans-serif';
+    g.fillText(mode === 'year' ? `${st.regionN.size}곳을 다녀오고, 추억 ${st.mems.length}개를 남겼어요`
+      : `전국 ${TOTAL_REGIONS}곳 중 ${cnt.size}곳을 채웠어요`, 70, 252);
+
+    // 지도
+    const box = mode === 'year' ? { x: 50, y: 300, w: 620, h: 760 } : { x: 60, y: 290, w: 960, h: 860 };
+    const lng0 = 124.9, lng1 = 131.95, lat0 = 33.05, lat1 = 38.65, k = Math.cos((36 * Math.PI) / 180);
+    const sc = Math.min(box.w / ((lng1 - lng0) * k), box.h / (lat1 - lat0));
+    const ox = box.x + (box.w - (lng1 - lng0) * k * sc) / 2, oy = box.y + (box.h - (lat1 - lat0) * sc) / 2;
+    const prj = ([x, y]) => [ox + (x - lng0) * k * sc, oy + (lat1 - y) * sc];
+    g.lineJoin = 'round';
+    for (const f of window.KOREA_REGIONS.features) {
+      g.beginPath();
+      for (const p of polysOf(f)) for (const ring of p) ring.forEach((pt, i) => { const [x, y] = prj(pt); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      const n = cnt.get(f.properties.code) || 0;
+      // 카드는 작게 보이니 채운 곳을 진하게
+      g.fillStyle = !n ? fillOf(f, 0, false) : state.overlay ? albumColor(state._dom?.get(f.properties.code)) : '#2340ff';
+      g.fill('evenodd');
+      g.strokeStyle = n ? 'rgba(255,255,255,0.7)' : '#e2c9a8';
+      g.lineWidth = 0.8;
+      g.stroke();
+    }
+
+    if (mode === 'year') {
+      // 오른쪽: 숫자
+      const rows = [['다녀온 곳', `${st.regionN.size}곳`], ['처음 가본 곳', `${st.fresh}곳`], ['추억', `${st.mems.length}개`], ['사진', `${st.photos}장`]];
+      const topF = st.top && byCode.get(st.top[0]);
+      if (topF) rows.push(['가장 많이 간 곳', `${shortName(topF.properties.name)} · ${st.top[1]}번`]);
+      rows.forEach(([a, b], i) => {
+        const y = 360 + i * 140;
+        g.fillStyle = '#8a7d6e'; g.font = '28px Jua, sans-serif'; g.fillText(a, 700, y);
+        g.fillStyle = i === 4 ? '#2340ff' : '#1b1b1b'; g.font = `${i === 4 ? 46 : 64}px Jua, sans-serif`; g.fillText(b, 700, y + 58);
+      });
+      // 아래: 달별 막대
+      const max = Math.max(...st.months, 1);
+      st.months.forEach((n, i) => {
+        const bw = 62, gap = (W - 140 - bw * 12) / 11, x = 70 + i * (bw + gap), h = (n / max) * 110;
+        g.fillStyle = n ? '#2340ff' : '#e6ddcd';
+        g.beginPath(); g.roundRect(x, 1190 - Math.max(h, 6), bw, Math.max(h, 6), 8); g.fill();
+        g.fillStyle = '#8a7d6e'; g.font = '22px Jua, sans-serif'; g.textAlign = 'center'; g.fillText(`${i + 1}월`, x + bw / 2, 1222); g.textAlign = 'left';
+      });
+    } else {
+      const photos = state.memories.reduce((s, m) => s + (m.media || []).filter((x) => kindOf(x.type) === 'image').length, 0);
+      const done = doneSidos().size;
+      [['채운 곳', `${cnt.size}곳`], ['추억', `${state.memories.length}개`], ['사진', `${photos}장`], ['도장', `${done}개`]].forEach(([a, b], i) => {
+        const x = 70 + i * 240;
+        g.fillStyle = '#8a7d6e'; g.font = '26px Jua, sans-serif'; g.fillText(a, x, 1180);
+        g.fillStyle = '#1b1b1b'; g.font = '52px Jua, sans-serif'; g.fillText(b, x, 1232);
+      });
+    }
+    // 바닥: 주소
+    g.fillStyle = '#2340ff';
+    g.beginPath(); g.roundRect(0, H - 64, W, 64, 0); g.fill();
+    g.fillStyle = '#fff'; g.font = '26px Jua, sans-serif'; g.textAlign = 'center';
+    g.fillText('우리만의 한국 지도 · woaired.github.io/oom', W / 2, H - 32);
+    return new Promise((res) => c.toBlob(res, 'image/png'));
+  }
+
+  async function openCard(mode, year) {
+    if (mode === 'year' && !year) return;
+    const blob = await drawCard(mode, year);
+    const name = mode === 'year' ? `OOM_${year}_결산.png` : 'OOM_지도카드.png';
+    cardFile = new File([blob], name, { type: 'image/png' });
+    $('#cardTitle').textContent = mode === 'year' ? `${year} 결산 카드` : '지도 카드';
+    $('#cardImg').src = URL.createObjectURL(blob);
+    $('#cardShare').hidden = !navigator.canShare?.({ files: [cardFile] });
+    if (bookDialog.open) bookDialog.close();
+    cardDialog.showModal();
+  }
+  $('#cardSave').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(cardFile);
+    a.download = cardFile.name;
+    a.click();
+  };
+  $('#cardShare').onclick = async () => {
+    try {
+      await navigator.share({ files: [cardFile], title: 'OOM', text: '우리 지도 보러 와요 https://woaired.github.io/oom/' });
+    } catch {}
+  };
+
+  // ---------- N년 전 오늘 ----------
+  async function showFlash() {
+    const today = new URLSearchParams(location.search).get('today') || localDate(Date.now());
+    if (localStorage.getItem('flashSeen') === today) return;
+    const ids = new Set(state.albums.map((a) => a.id));
+    const all = (await DB.listAllMemories()).filter((m) => ids.has(m.albumId) && /^\d{4}-\d{2}-\d{2}$/.test(m.date || ''));
+    const y = +today.slice(0, 4);
+    const dayDiff = (d) => Math.abs((new Date(`${y}${d.slice(4)}T00:00`) - new Date(`${today}T00:00`)) / 864e5);
+    const past = all.filter((m) => +m.date.slice(0, 4) < y);
+    const withPhoto = (list) => list.sort((a, b) => !!b.media?.length - !!a.media?.length || a.date.localeCompare(b.date));
+    let list = withPhoto(past.filter((m) => m.date.slice(5) === today.slice(5)));
+    let label = '오늘';
+    if (!list.length) { list = withPhoto(past.filter((m) => dayDiff(m.date) <= 3)); label = '이맘때'; }
+    const m = list[0];
+    if (!m) return;
+    const f = byCode.get(m.region);
+    const thumb = await thumbUrl(m);
+    const box = $('#flash');
+    box.innerHTML = `<button class="fl-open">${thumb ? `<img src="${thumb}" alt="">` : '<i>♡</i>'}
+      <span><small>${y - +m.date.slice(0, 4)}년 전 ${label}</small><b>${esc(m.title)}</b><em>${esc(shortName(f.properties.name))} · ${dateKo(m.date)}</em></span></button>
+      <button class="fl-x" aria-label="닫기">✕</button>`;
+    box.hidden = false;
+    const hide = () => { box.hidden = true; localStorage.setItem('flashSeen', today); };
+    box.querySelector('.fl-x').onclick = hide;
+    box.querySelector('.fl-open').onclick = async () => {
+      hide();
+      if (!state.overlay && state.album.id !== m.albumId) await loadAlbums(m.albumId);
+      map.fitBounds(layerByCode.get(m.region).getBounds(), { padding: [60, 60], maxZoom: 11 });
+      openView(state.memories.find((x) => x.id === m.id) || m);
+    };
+  }
+
   // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
   navigator.storage?.persist?.();
 
-  loadAlbums();
+  loadAlbums().then(showFlash);
 })();

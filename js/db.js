@@ -57,6 +57,8 @@ const DB = (() => {
     listAlbums: () => tx(['albums'], 'readonly', (t) => req2p(t.objectStore('albums').getAll())),
     putAlbum: (a) => tx(['albums'], 'readwrite', (t) => req2p(t.objectStore('albums').put(a))),
     listMemories: byAlbum('memories'),
+    listAllMemories: () => tx(['memories'], 'readonly', (t) => req2p(t.objectStore('memories').getAll())),
+    listAllCovers: () => tx(['covers'], 'readonly', (t) => req2p(t.objectStore('covers').getAll())),
     putMemory: (m) => tx(['memories'], 'readwrite', (t) => req2p(t.objectStore('memories').put(m))),
     getMedia: (id) => tx(['media'], 'readonly', (t) => req2p(t.objectStore('media').get(id))),
     putMedia: (m) => tx(['media'], 'readwrite', (t) => req2p(t.objectStore('media').put(m))),
