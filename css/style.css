@@ -419,3 +419,16 @@ dialog.wide-dialog { width: min(640px, calc(100vw - 24px)); }
   .flash { top: 10px; left: 10px; }
   .legend { bottom: 16px; left: 10px; }
 }
+
+/* 카드: 갔던 곳 칠하기 고르기 */
+.card-opts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-opts > span { font: 400 14px 'Jua', sans-serif; color: var(--muted); }
+.card-fills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.card-fills .cf { border: 2px solid transparent; background: none; border-radius: 999px; padding: 2px; display: grid; place-items: center; }
+.card-fills .cf i { display: block; width: 26px; height: 26px; border-radius: 50%; }
+.card-fills .cf i.multi { background: conic-gradient(#2340ff 0 33%, #ff5a3c 0 66%, #12a072 0); }
+.card-fills .cf.photo span { display: block; padding: 5px 12px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font: 400 13px 'Jua', sans-serif; }
+.card-fills .cf.on { border-color: var(--ink); }
+.card-fills .cf.photo.on { border-color: transparent; }
+.card-fills .cf.photo.on span { background: var(--ink); color: #fff; border-color: var(--ink); }
+.card-img.busy { opacity: 0.5; transition: opacity 0.2s; }

@@ -1500,7 +1500,42 @@
 
   // ---------- 지도 카드 (이미지로 만들어 공유) ----------
   const cardDialog = $('#cardDialog');
-  let cardFile = null;
+  let cardFile = null, cardArgs = null;
+  // 카드에서 갔던 곳 칠하기: 색 하나 고르기, 앨범별 색(겹쳐보기), 또는 대표 사진
+  const CARD_COLORS = ['#2340ff', '#ff5a3c', '#12a072', '#ff4f9a', '#9b4dff', '#1c1714'];
+  let cardFill = localStorage.getItem('cardFill') || '#2340ff';
+  function renderCardFills() {
+    const opts = [...CARD_COLORS.map((c) => ({ v: c, html: `<i style="background:${c}"></i>`, t: '이 색으로 칠하기' }))];
+    if (state.overlay) opts.unshift({ v: 'album', html: '<i class="multi"></i>', t: '앨범별 색' });
+    opts.push({ v: 'photo', html: '<span>대표 사진</span>', t: '지역 모양에 대표 사진 넣기' });
+    if (!opts.some((o) => o.v === cardFill)) cardFill = state.overlay ? 'album' : '#2340ff';
+    $('#cardFills').innerHTML = opts
+      .map((o) => `<button class="cf${o.v === 'photo' ? ' photo' : ''}${o.v === cardFill ? ' on' : ''}" data-v="${o.v}" title="${o.t}">${o.html}</button>`)
+      .join('');
+  }
+  $('#cardFills').onclick = async (e) => {
+    const v = e.target.closest('[data-v]')?.dataset.v;
+    if (!v || v === cardFill) return;
+    cardFill = v;
+    localStorage.setItem('cardFill', v);
+    renderCardFills();
+    await renderCardImage();
+  };
+  // 지역마다 대표 사진 (없으면 최신 추억 사진) 불러오기
+  async function regionPhotos(codes) {
+    const out = new Map();
+    await Promise.all(codes.map(async (code) => {
+      const cover = state.covers.get(code);
+      let url = cover ? await mediaUrl(cover.mediaId) : null;
+      if (!url) {
+        const list = state.memories.filter((m) => m.region === code).sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        for (const m of list) if ((url = await thumbUrl(m))) break;
+      }
+      const img = url && (await loadImg(url));
+      if (img) out.set(code, img);
+    }));
+    return out;
+  }
   $('#cardClose').onclick = () => cardDialog.close();
   const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 
@@ -1551,15 +1586,45 @@
     const ox = box.x + (box.w - (lng1 - lng0) * k * sc) / 2, oy = box.y + (box.h - (lat1 - lat0) * sc) / 2;
     const prj = ([x, y]) => [ox + (x - lng0) * k * sc, oy + (lat1 - y) * sc];
     g.lineJoin = 'round';
-    for (const f of window.KOREA_REGIONS.features) {
+    const accent = /^#/.test(cardFill) ? cardFill : '#2340ff';
+    const photos = cardFill === 'photo' ? await regionPhotos([...cnt.keys()]) : new Map();
+    const path = (f) => {
+      // 사진 위치는 가장 큰 땅 조각 기준 (멀리 떨어진 작은 섬 때문에 치우치지 않게)
       g.beginPath();
-      for (const p of polysOf(f)) for (const ring of p) ring.forEach((pt, i) => { const [x, y] = prj(pt); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-      const n = cnt.get(f.properties.code) || 0;
+      let best = null;
+      for (const p of polysOf(f)) {
+        const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        p.forEach((ring, ri) => ring.forEach((pt, i) => {
+          const [x, y] = prj(pt);
+          i ? g.lineTo(x, y) : g.moveTo(x, y);
+          if (!ri) { b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); }
+        }));
+        b.a = (b.x1 - b.x0) * (b.y1 - b.y0);
+        if (!best || b.a > best.a) best = b;
+      }
+      return best;
+    };
+    for (const f of window.KOREA_REGIONS.features) {
+      const code = f.properties.code;
+      const n = cnt.get(code) || 0;
+      const bb = path(f);
       // 카드는 작게 보이니 채운 곳을 진하게
-      g.fillStyle = !n ? fillOf(f, 0, false) : state.overlay ? albumColor(state._dom?.get(f.properties.code)) : '#2340ff';
+      g.fillStyle = !n ? fillOf(f, 0, false) : cardFill === 'album' ? albumColor(state._dom?.get(code)) : accent;
       g.fill('evenodd');
-      g.strokeStyle = n ? 'rgba(255,255,255,0.7)' : '#e2c9a8';
-      g.lineWidth = 0.8;
+      const img = n && photos.get(code);
+      if (img) {
+        // 지역 모양대로 사진을 잘라 넣기 (가운데 기준으로 꽉 차게)
+        g.save();
+        g.clip('evenodd');
+        const w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
+        const r = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        const iw = img.naturalWidth * r, ih = img.naturalHeight * r;
+        g.drawImage(img, bb.x0 + (w - iw) / 2, bb.y0 + (h - ih) / 2, iw, ih);
+        g.restore();
+        path(f);
+      }
+      g.strokeStyle = img ? '#fff' : n ? 'rgba(255,255,255,0.7)' : '#e2c9a8';
+      g.lineWidth = img ? 2 : 0.8;
       g.stroke();
     }
 
@@ -1571,13 +1636,13 @@
       rows.forEach(([a, b], i) => {
         const y = 360 + i * 140;
         g.fillStyle = '#8a7d6e'; g.font = '28px Jua, sans-serif'; g.fillText(a, 700, y);
-        g.fillStyle = i === 4 ? '#2340ff' : '#1b1b1b'; g.font = `${i === 4 ? 46 : 64}px Jua, sans-serif`; g.fillText(b, 700, y + 58);
+        g.fillStyle = i === 4 ? accent : '#1b1b1b'; g.font = `${i === 4 ? 46 : 64}px Jua, sans-serif`; g.fillText(b, 700, y + 58);
       });
       // 아래: 달별 막대
       const max = Math.max(...st.months, 1);
       st.months.forEach((n, i) => {
         const bw = 62, gap = (W - 140 - bw * 12) / 11, x = 70 + i * (bw + gap), h = (n / max) * 110;
-        g.fillStyle = n ? '#2340ff' : '#e6ddcd';
+        g.fillStyle = n ? accent : '#e6ddcd';
         g.beginPath(); g.roundRect(x, 1190 - Math.max(h, 6), bw, Math.max(h, 6), 8); g.fill();
         g.fillStyle = '#8a7d6e'; g.font = '22px Jua, sans-serif'; g.textAlign = 'center'; g.fillText(`${i + 1}월`, x + bw / 2, 1222); g.textAlign = 'left';
       });
@@ -1591,21 +1656,29 @@
       });
     }
     // 바닥: 주소
-    g.fillStyle = '#2340ff';
+    g.fillStyle = accent;
     g.beginPath(); g.roundRect(0, H - 64, W, 64, 0); g.fill();
     g.fillStyle = '#fff'; g.font = '26px Jua, sans-serif'; g.textAlign = 'center';
     g.fillText('우리만의 한국 지도 · woaired.github.io/oom', W / 2, H - 32);
     return new Promise((res) => c.toBlob(res, 'image/png'));
   }
 
-  async function openCard(mode, year) {
-    if (mode === 'year' && !year) return;
+  async function renderCardImage() {
+    const { mode, year } = cardArgs;
+    $('#cardImg').classList.add('busy');
     const blob = await drawCard(mode, year);
     const name = mode === 'year' ? `OOM_${year}_결산.png` : 'OOM_지도카드.png';
     cardFile = new File([blob], name, { type: 'image/png' });
-    $('#cardTitle').textContent = mode === 'year' ? `${year} 결산 카드` : '지도 카드';
     $('#cardImg').src = URL.createObjectURL(blob);
+    $('#cardImg').classList.remove('busy');
     $('#cardShare').hidden = !navigator.canShare?.({ files: [cardFile] });
+  }
+  async function openCard(mode, year) {
+    if (mode === 'year' && !year) return;
+    cardArgs = { mode, year };
+    $('#cardTitle').textContent = mode === 'year' ? `${year} 결산 카드` : '지도 카드';
+    renderCardFills();
+    await renderCardImage();
     if (bookDialog.open) bookDialog.close();
     cardDialog.showModal();
   }
