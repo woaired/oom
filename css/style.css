@@ -432,3 +432,18 @@ dialog.wide-dialog { width: min(640px, calc(100vw - 24px)); }
 .card-fills .cf.photo.on { border-color: transparent; }
 .card-fills .cf.photo.on span { background: var(--ink); color: #fff; border-color: var(--ink); }
 .card-img.busy { opacity: 0.5; transition: opacity 0.2s; }
+
+/* 사진 가져오기: 이어서 더 고르기 */
+.add-more {
+  flex-direction: row !important; justify-content: center; align-items: center; border: 2px dashed #c9d0ff; border-radius: 14px;
+  padding: 12px; color: var(--cobalt) !important; font: 400 16px 'Jua', sans-serif !important; cursor: pointer; background: #f5f6ff;
+}
+.add-more:hover { border-color: var(--cobalt); }
+.add-more.busy { opacity: 0.5; pointer-events: none; }
+
+/* 카드: 배경·사진 고르기 */
+.card-fills .cp { padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; width: 44px; height: 44px; background: var(--line); }
+.card-fills .cp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-fills .cp.on { border-color: var(--ink); }
+.card-fills .cf i { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12); }
+button.post-btn { color: var(--cobalt); border-color: #c9d0ff; margin-right: auto; order: -1; }

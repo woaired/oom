@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>OOM · Only One Map</title>
   <meta name="theme-color" content="#2340FF" />
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261214b" />
-  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261214b" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261214b" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261214c" />
+  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261214c" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261214c" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Jua&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=20261214b" />
+  <link rel="stylesheet" href="css/style.css?v=20261214c" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img src="assets/logo.svg?v=20261214b" alt="" /><b>OOM</b><span>only one map</span></div>
+    <div class="brand"><img src="assets/logo.svg?v=20261214c" alt="" /><b>OOM</b><span>only one map</span></div>
     <div class="album-picker">
       <select id="albumSelect" aria-label="앨범 선택"></select>
       <button id="newAlbumBtn" class="ghost" title="새 앨범">＋ 앨범</button>
@@ -28,7 +28,7 @@
       <div id="searchResults" class="search-results" hidden></div>
       <button id="menuBtn" class="ghost" title="공유와 백업">⋯</button>
       <div id="menu" class="menu" hidden>
-        <button data-act="card">지도 카드 만들기</button>
+        <button data-act="card">추억 모음 카드 만들기</button>
         <button data-act="export">앨범 내보내기 (파일)</button>
         <button data-act="import">앨범 가져오기 / 합치기</button>
         <button data-act="rename">앨범 이름 바꾸기</button>
@@ -126,6 +126,7 @@
       <p class="view-note" id="viewNote"></p>
       <div class="form-actions">
         <button class="ghost danger" id="viewDelete">삭제</button>
+        <button class="ghost post-btn" id="viewPost">엽서 만들기</button>
         <button class="ghost" id="viewEdit">수정</button>
       </div>
     </div>
@@ -172,6 +173,7 @@
         <div class="bulk-status" id="bulkStatus"></div>
         <div class="bulk-list" id="bulkList"></div>
         <div class="bulk-note" id="bulkNote"></div>
+        <label class="add-more" id="bulkMoreBtn">＋ 사진 추가하기<input id="bulkMore" type="file" accept="image/*,video/*" multiple hidden /></label>
         <div class="form-actions">
           <button class="ghost" id="bulkBack">다시 고르기</button>
           <button class="primary" id="bulkGo">넣기</button>
@@ -207,8 +209,8 @@
         <button class="icon" id="cardClose" aria-label="닫기">✕</button>
       </div>
       <img id="cardImg" class="card-img" alt="" />
-      <div class="card-opts"><span>갔던 곳 칠하기</span><div class="card-fills" id="cardFills"></div></div>
-      <p class="muted-text">카카오톡이나 인스타그램에 올려보세요. 카드 아래에 OOM 주소가 들어가 있어서 받은 친구가 바로 들어올 수 있어요.</p>
+      <div class="card-opts" id="cardOpts"></div>
+      <p class="muted-text">카카오톡이나 인스타그램에 올려보세요. 카드에 OOM 주소가 들어가 있어요.</p>
       <div class="form-actions">
         <button class="ghost" id="cardSave">이미지 저장</button>
         <button class="primary" id="cardShare">공유하기</button>
@@ -217,12 +219,12 @@
   </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="data/regions.js?v=20261214b"></script>
-  <script src="data/lines.js?v=20261214b"></script>
-  <script src="data/places.js?v=20261214b"></script>
-  <script src="data/islands.js?v=20261214b"></script>
-  <script src="data/neighbors.js?v=20261214b"></script>
-  <script src="js/db.js?v=20261214b"></script>
-  <script src="js/app.js?v=20261214b"></script>
+  <script src="data/regions.js?v=20261214c"></script>
+  <script src="data/lines.js?v=20261214c"></script>
+  <script src="data/places.js?v=20261214c"></script>
+  <script src="data/islands.js?v=20261214c"></script>
+  <script src="data/neighbors.js?v=20261214c"></script>
+  <script src="js/db.js?v=20261214c"></script>
+  <script src="js/app.js?v=20261214c"></script>
 </body>
 </html>
