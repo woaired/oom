@@ -422,18 +422,44 @@
   const DECO_TALL = [[1, 38, 56, 9], [80, 37, 62, -8]];
   const DECO_WIDE = [[40, 3, 58, 8], [38, 73, 56, -9]];
   function drawSpecialty(f) {
-    const sp = window.SPECIALTY?.of(f.properties.code);
+    const sp = window.SPECIALTY?.of(f.properties.code, f);
     const shape = $('#rpShape');
     shape.style.background = sp ? sp.bg : '';
     shape.classList.toggle('has-spec', !!sp);
+    const { W, H } = svg._shape;
+    const pref = [...DECO_CORNER.slice(0, 2), ...(W > H * 1.15 ? [...DECO_WIDE, ...DECO_TALL] : [...DECO_TALL, ...DECO_WIDE]), ...DECO_CORNER.slice(2)];
+    const n = sp ? Math.min(sp.items.length, 6) : 0;
     $('#rpDeco').innerHTML = sp
       ? sp.items.slice(0, 6).map(([key], i) => {
-          const { W, H } = svg._shape;
-          const slots = [...DECO_CORNER, ...(W > H * 1.15 ? DECO_WIDE : DECO_TALL)];
-          const [x, y, s, r] = slots[[0, 1, 4, 5, 2, 3][i]];
+          const [x, y, s, r] = pref[[0, 1, 2, 3, 6, 7][i]];
           return `<span class="deco" style="left:${x}%;top:${y}%;--s:${s};--r:${r}deg;animation-delay:${-i * 0.7}s">${window.SPECIALTY.ART[key]}</span>`;
         }).join('')
       : '';
+    // 카드가 화면에 뜬 뒤, 지역 모양에 가려지는 캐릭터는 덜 겹치는 빈자리로 옮긴다
+    if (n) requestAnimationFrame(() => {
+      const path = svg.querySelector('path'), ctm = svg.getScreenCTM(), box = shape.getBoundingClientRect();
+      if (!path?.isPointInFill || !ctm || !box.width) return;
+      const inv = ctm.inverse();
+      const cover = ([x, y]) => {
+        const sz = parseFloat(getComputedStyle($('#rpDeco .deco')).width) || 60;
+        const x0 = box.left + box.width * x / 100, y0 = box.top + box.height * y / 100;
+        let hit = 0;
+        for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
+          const p = new DOMPoint(x0 + sz * fx, y0 + sz * fy).matrixTransform(inv);
+          if (path.isPointInFill(p)) hit++;
+        }
+        return hit;
+      };
+      const free = pref.map((sl, k) => ({ sl, k, c: cover(sl) }));
+      const taken = new Set();
+      $('#rpDeco').querySelectorAll('.deco').forEach((el, i) => {
+        const want = free[[0, 1, 2, 3, 6, 7][i]];
+        const best = want.c === 0 && !taken.has(want.k) ? want
+          : free.filter((o) => !taken.has(o.k)).sort((a, b) => a.c - b.c || a.k - b.k)[0];
+        taken.add(best.k);
+        if (best !== want) { el.style.left = best.sl[0] + '%'; el.style.top = best.sl[1] + '%'; }
+      });
+    });
     const box = $('#rpSpec');
     box.hidden = !sp;
     box.innerHTML = sp
