@@ -1826,4 +1826,21 @@
   navigator.storage?.persist?.();
 
   loadAlbums().then(showFlash);
+
+  // 새 판이 배포됐는데 브라우저가 예전 화면을 저장해 두고 쓰는 경우(최대 10분, 카카오톡 안에서는 더 길게)
+  // 열 때마다 최신 화면의 판 번호를 확인하고, 다르면 새 주소로 다시 불러온다
+  (async () => {
+    if (location.protocol === 'file:') return;
+    const mine = (document.querySelector('script[src*="js/app.js"]')?.src.match(/v=(\w+)/) || [])[1];
+    try {
+      const html = await (await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' })).text();
+      const live = (html.match(/js\/app\.js\?v=(\w+)/) || [])[1];
+      if (!mine || !live || live === mine) return;
+      if (sessionStorage.getItem('reloadedFor') === live) return; // 한 번만
+      sessionStorage.setItem('reloadedFor', live);
+      const q = new URLSearchParams(location.search);
+      q.set('v', live);
+      location.replace(location.pathname + '?' + q + location.hash);
+    } catch {}
+  })();
 })();
