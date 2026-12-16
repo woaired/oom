@@ -32,12 +32,12 @@
     zoomDelta: 0.5,
   });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 단색, 주변 나라는 옅은 회색 윤곽만.
+  // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 파란 물빛, 주변 나라는 옅은 모래색 땅으로 칠해 바다와 구분.
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap · 주변 나라: Natural Earth');
   L.geoJSON(window.KOREA_NEIGHBORS, {
     interactive: false,
-    style: { color: '#b4bcc4', weight: 0.8, opacity: 0.9, fill: false },
+    style: { color: '#d8d0c3', weight: 0.8, opacity: 1, fillColor: '#efebe4', fillOpacity: 1 },
   }).addTo(map);
   // 처음 화면: 본토와 제주가 화면에 꽉 차게 (울릉도·독도는 옆으로 밀면 보인다)
   map.fitBounds([[33.15, 125.9], [38.6, 129.6]], { paddingTopLeft: [6, 6], paddingBottomRight: [6, 64] });

@@ -1,4 +1,6 @@
 :root {
+  --sea: #7fc3dd;
+  --shore: #e8fbff;
   --bg: #f6f1e7;
   --ink: #1b1b1b;
   --muted: #8a7d6e;
@@ -68,9 +70,9 @@ button.icon { border: 0; background: none; font-size: 18px; color: var(--muted);
 
 /* 지도 */
 main { flex: 1; position: relative; min-height: 0; }
-#map { position: absolute; inset: 0; background: #cfe5f3; }
-/* 땅에 스티커처럼 살짝 그림자 */
-.leaflet-overlay-pane canvas { filter: drop-shadow(0 2px 0 #a9cbe2); }
+#map { position: absolute; inset: 0; background: var(--sea); }
+/* 바다는 물빛 파랑, 해안선은 하얗게 번지는 얕은 물빛 + 땅에 스티커처럼 살짝 그림자 */
+.leaflet-overlay-pane canvas { filter: drop-shadow(0 0 2.5px var(--shore)) drop-shadow(0 2px 0 rgba(40, 110, 170, 0.35)); }
 .region-tip { font-weight: 600; }
 .hint {
   position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 500;
@@ -222,7 +224,8 @@ dialog textarea { resize: vertical; }
   .top-actions { margin-left: 0; flex: 1; }
   #search { flex: 1; width: auto; min-width: 0; }
   .leaflet-control-zoom { display: none; }
-  .hint { white-space: normal; text-align: center; width: max-content; max-width: 90%; }
+  .hint { white-space: normal; text-align: center; width: max-content; max-width: 90%; bottom: calc(30px + env(safe-area-inset-bottom)); }
+  .leaflet-control-attribution { font-size: 8.5px; line-height: 1.3; background: rgba(255, 255, 255, 0.55) !important; padding-bottom: env(safe-area-inset-bottom) !important; }
   .region-pop { padding: 10px; align-items: end; }
   .rp-card { grid-template-columns: 1fr; grid-template-rows: 42% 1fr; height: calc(100dvh - 20px); border-radius: 24px; }
   .rp-shape { padding: 22px 22px 46px; border-radius: 24px 24px 0 0; }
