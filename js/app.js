@@ -193,24 +193,42 @@
   const labelLayer = L.layerGroup().addTo(map);
   const sggAnchors = new Map();
   let placed = [];
+  // 이름표는 한 번 만든 것을 다시 쓰고, 화면에서 빠진 것만 뗀다 (움직일 때마다 새로 만들면 휴대폰이 버벅인다)
+  const labelCache = new Map();
+  const DOKDO = [37.2417, 131.8669];
+  let shown = new Set();
   const addLabel = (lat, lng, text, cls) => {
     const pt = map.latLngToContainerPoint([lat, lng]);
     const w = text.length * (cls === 'sido' ? 15 : cls === 'sgg' ? 12 : 11) + 6, h = 16;
     const box = [pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2];
     if (placed.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) return;
     placed.push(box);
-    L.marker([lat, lng], {
-      pane: 'labels',
-      interactive: false,
-      keyboard: false,
-      icon: L.divIcon({ className: `map-label ${cls}`, html: `<span>${esc(text)}</span>`, iconSize: null }),
-    }).addTo(labelLayer);
+    const key = `${cls}|${lat}|${lng}|${text}`;
+    let mk = labelCache.get(key);
+    if (!mk) {
+      mk = L.marker([lat, lng], {
+        pane: 'labels',
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({ className: `map-label ${cls}`, html: `<span>${esc(text)}</span>`, iconSize: null }),
+      });
+      labelCache.set(key, mk);
+    }
+    shown.add(mk);
   };
   function drawLabels() {
-    labelLayer.clearLayers();
+    const before = shown;
+    shown = new Set();
     placed = [];
+    drawLabelsInner();
+    before.forEach((mk) => shown.has(mk) || labelLayer.removeLayer(mk));
+    shown.forEach((mk) => before.has(mk) || labelLayer.addLayer(mk));
+  }
+  function drawLabelsInner() {
     const z = map.getZoom();
     const view = map.getBounds().pad(0.2);
+    // 독도는 아주 작아서 멀리서는 땅이 안 보인다: 어느 배율에서나 점과 이름을 맨 먼저 놓는다
+    if (view.contains(DOKDO)) addLabel(DOKDO[0], DOKDO[1], '독도', 'dokdo');
     for (const f of regionsBySize) {
       const code = f.properties.code;
       if (!sggAnchors.has(code)) sggAnchors.set(code, regionAnchor(f));
@@ -240,6 +258,18 @@
     .map(([f]) => f);
   map.on('moveend', drawLabels);
   drawLabels();
+
+  // 우리 땅 독도: 화면 밖에 있으면 지도 오른쪽에 '울릉도·독도' 작은 상자를 띄우고, 누르면 그쪽으로 간다
+  const dokdoBox = document.createElement('button');
+  dokdoBox.className = 'dokdo-box';
+  dokdoBox.type = 'button';
+  dokdoBox.innerHTML = '<svg viewBox="0 0 40 22" aria-hidden="true"><path d="M4 9c1-4 6-6 9-4s3 7-1 9-9-1-8-5z" fill="#f6e6c4" stroke="#dcb88f"/><circle cx="31" cy="14" r="2.2" fill="#f6e6c4" stroke="#dcb88f"/><circle cx="35.5" cy="13" r="1.8" fill="#f6e6c4" stroke="#dcb88f"/></svg><span>울릉도·독도</span>';
+  map.getContainer().appendChild(dokdoBox);
+  L.DomEvent.disableClickPropagation(dokdoBox);
+  dokdoBox.onclick = () => map.flyToBounds([[37.2, 130.75], [37.58, 131.95]], { padding: [30, 30], duration: 1.2 });
+  const dokdoCheck = () => (dokdoBox.hidden = map.getBounds().contains(DOKDO));
+  map.on('moveend', dokdoCheck);
+  dokdoCheck();
 
   // 경계 데이터에 없는 아주 작은 섬이나 바다를 누르면: 가장 가까운 시군구로 연결
   map.on('click', (e) => openRegion(nearestRegion(e.latlng), e.latlng, true));

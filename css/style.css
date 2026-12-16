@@ -659,3 +659,17 @@ button.post-btn { color: var(--cobalt); border-color: #c9d0ff; margin-right: aut
 
 /* 바다 생물: 화면 밖이거나 카드·창에 가려지면 움직임을 멈춘다 */
 .sea-still .sea-critter *, .sea-critter.away * { animation-play-state: paused !important; }
+
+/* 독도: 어느 배율에서나 점과 이름 */
+.map-label.dokdo span { font-size: 12px; color: #3d7fb3; display: flex; flex-direction: column; align-items: center; gap: 1px; transform: translate(-50%, -4px); }
+.map-label.dokdo span::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #f6e6c4; border: 1.5px solid #c99a6a; order: -1; }
+/* 화면 밖에 있을 때 오른쪽에 뜨는 울릉도·독도 상자 */
+.dokdo-box {
+  position: absolute; right: 10px; top: 11%; z-index: 800;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 8px 5px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.72); color: #3d6f99; font: 400 11.5px 'Jua', sans-serif; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(10, 40, 80, 0.15);
+}
+.dokdo-box[hidden] { display: none; }
+.dokdo-box svg { width: 40px; height: 22px; display: block; }
