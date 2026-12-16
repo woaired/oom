@@ -1840,7 +1840,12 @@
   const profile = () => JSON.parse(localStorage.getItem('oomProfile') || 'null');
   const join = $('#join');
   const joinDraft = { name: '', avatar: 'tangerine', with: 'couple' };
-  const art = (k) => window.SPECIALTY?.ART[k] || '';
+  // 'kakao'는 카카오 프로필 사진
+  const art = (k) => {
+    if (k !== 'kakao') return window.SPECIALTY?.ART[k] || '';
+    const src = joinDraft.kakao?.image || profile()?.kakao?.image;
+    return src ? `<img class="kakao-pic" src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : window.SPECIALTY?.ART.tangerine || '';
+  };
 
   function joinStep(n) {
     join.querySelectorAll('.join-step').forEach((s) => (s.hidden = +s.dataset.step !== n));
@@ -1861,7 +1866,8 @@
   function renderJoin() {
     $('#joinFloat').innerHTML = ['tangerine', 'squid', 'coffee', 'pig', 'tofu', 'carrot']
       .map((k, i) => `<span class="jf jf${i}">${art(k)}</span>`).join('');
-    $('#joinAvatars').innerHTML = AVATARS.map((k) =>
+    $('#joinKakaoOk').hidden = !joinDraft.kakao;
+    $('#joinAvatars').innerHTML = (joinDraft.kakao?.image ? ['kakao', ...AVATARS] : AVATARS).map((k) =>
       `<button type="button" class="ja${k === joinDraft.avatar ? ' on' : ''}" data-av="${k}" aria-label="캐릭터">${art(k)}</button>`).join('');
     $('#joinWith').innerHTML = Object.entries(WITH).map(([k, w]) =>
       `<button type="button" class="jw${k === joinDraft.with ? ' on' : ''}" data-with="${k}"><b>${ALBUM_EMOJI[k]} ${w.label}</b><small>${w.sub}</small></button>`).join('');
@@ -1869,7 +1875,66 @@
     $('#joinNext').disabled = !$('#joinName').value.trim();
     $('#joinMe').innerHTML = `<i>${art(joinDraft.avatar)}</i>`;
   }
-  $('#joinKakao').onclick = () => joinStep(2);
+  // ---- 카카오 로그인 (서버 없이) ----
+  // 카카오 로그인 화면으로 보냈다가, 돌아오면(?code=…) 그 자리에서 토큰을 받아 별명·사진·이메일을 가져온다.
+  // 받은 토큰은 정보를 가져오는 데만 쓰고 저장하지 않는다.
+  const KAKAO_JS_KEY = 'a9d14f2e483175cd81fa3e4246aa0b26';
+  const KAKAO_REDIRECT = 'https://woaired.github.io/oom/';
+  const kakaoReady = () => {
+    if (!window.Kakao || location.origin !== 'https://woaired.github.io') return false;
+    if (!Kakao.isInitialized()) Kakao.init(KAKAO_JS_KEY);
+    return true;
+  };
+  $('#joinKakao').onclick = () => {
+    if (!kakaoReady()) {
+      // 시험용 주소(내 컴퓨터)에서는 카카오가 막혀 있어 바로 다음 단계로
+      toast('카카오 로그인은 실제 주소(woaired.github.io)에서만 돼요. 여기서는 바로 넘어갈게요.');
+      return joinStep(2);
+    }
+    localStorage.setItem('kakaoState', Math.random().toString(36).slice(2));
+    Kakao.Auth.authorize({ redirectUri: KAKAO_REDIRECT, state: localStorage.getItem('kakaoState') });
+  };
+  async function finishKakao(q) {
+    const clean = () => history.replaceState(null, '', location.pathname + location.hash);
+    if (q.get('error')) {
+      clean();
+      openJoin(1);
+      return toast(q.get('error') === 'access_denied' ? '카카오 로그인을 취소했어요.' : '카카오 로그인이 안 됐어요. 다시 해 주세요.');
+    }
+    if (q.get('state') !== localStorage.getItem('kakaoState')) { clean(); return openJoin(1); }
+    openJoin(1);
+    $('#joinKakao').disabled = true;
+    $('#joinKakao').lastChild.textContent = ' 카카오 정보를 가져오는 중…';
+    try {
+      const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: KAKAO_JS_KEY, redirect_uri: KAKAO_REDIRECT, code: q.get('code') });
+      const tk = await (await fetch('https://kauth.kakao.com/oauth/token', { method: 'POST', body })).json();
+      if (!tk.access_token) throw new Error(tk.error_code || tk.error || '토큰 없음');
+      const me = await (await fetch('https://kapi.kakao.com/v2/user/me', { headers: { Authorization: 'Bearer ' + tk.access_token } })).json();
+      if (!me.id) throw new Error(me.msg || '정보 없음');
+      const acc = me.kakao_account || {};
+      const pf = acc.profile || {};
+      const https = (u) => (u ? u.replace(/^http:/, 'https:') : null);
+      joinDraft.kakao = {
+        id: me.id,
+        nickname: pf.nickname || '',
+        image: pf.is_default_image ? null : https(pf.profile_image_url || pf.thumbnail_image_url),
+        email: acc.email || null,
+      };
+      if (!profile()?.name) joinDraft.name = (pf.nickname || '').slice(0, 10);
+      if (joinDraft.kakao.image && !profile()) joinDraft.avatar = 'kakao';
+      $('#joinName').value = joinDraft.name;
+      renderJoin();
+      joinStep(2);
+    } catch (err) {
+      console.warn('카카오 로그인', err);
+      toast(`카카오 정보를 가져오지 못했어요 (${esc(String(err.message || err))}). 다시 눌러 주세요.`, 6000);
+    } finally {
+      $('#joinKakao').disabled = false;
+      $('#joinKakao').lastChild.textContent = ' 카카오로 시작하기';
+      localStorage.removeItem('kakaoState');
+      clean();
+    }
+  }
   $('#joinGuest').onclick = () => {
     localStorage.setItem('joinSkipped', '1');
     join.hidden = true;
@@ -1926,8 +1991,9 @@
       : `<i>${art('tangerine')}</i><span><b>가입하기</b><small>카카오로 시작하고 이웃과 지도 나누기</small></span>`;
   }
   renderMe();
-  const forceJoin = new URLSearchParams(location.search).has('join');
-  if (forceJoin || (!profile() && !localStorage.getItem('joinSkipped'))) openJoin(1);
+  const q0 = new URLSearchParams(location.search);
+  if (q0.has('code') || q0.has('error')) finishKakao(q0);
+  else if (q0.has('join') || (!profile() && !localStorage.getItem('joinSkipped'))) openJoin(1);
 
   // 휴대폰은 검색칸이 좁아서 짧은 안내
   if (matchMedia('(max-width: 720px)').matches) $('#search').placeholder = '지역·섬 검색';
@@ -1936,7 +2002,7 @@
   // 새 판이 배포됐는데 브라우저가 예전 화면을 저장해 두고 쓰는 경우(최대 10분, 카카오톡 안에서는 더 길게)
   // 열 때마다 최신 화면의 판 번호를 확인하고, 다르면 새 주소로 다시 불러온다
   (async () => {
-    if (location.protocol === 'file:') return;
+    if (location.protocol === 'file:' || /[?&](code|error)=/.test(location.search)) return; // 카카오에서 돌아오는 중에는 다시 불러오지 않는다
     const mine = (document.querySelector('script[src*="js/app.js"]')?.src.match(/v=(\w+)/) || [])[1];
     try {
       const html = await (await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' })).text();
