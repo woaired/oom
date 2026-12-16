@@ -32,15 +32,16 @@
     zoomDelta: 0.5,
   });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 파란 물빛, 주변 나라는 옅은 모래색 땅으로 칠해 바다와 구분.
+  // 배경 지도(도로·지명)는 쓰지 않는다. 바다는 실제 수심으로 칠한 그림(sea.js), 주변 나라는 옅은 회색 윤곽만.
   map.attributionControl.setPrefix(false);
-  map.attributionControl.addAttribution('경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap · 주변 나라: Natural Earth');
+  map.attributionControl.addAttribution('경계: 행정안전부/통계청 (vuski/admdongkor) · 섬: &copy; OpenStreetMap · 주변 나라: Natural Earth · 바다 깊이: NOAA ETOPO1');
   L.geoJSON(window.KOREA_NEIGHBORS, {
     interactive: false,
-    style: { color: '#d8d0c3', weight: 0.8, opacity: 1, fillColor: '#efebe4', fillOpacity: 1 },
+    style: { color: '#b4bcc4', weight: 0.8, opacity: 0.9, fill: false },
   }).addTo(map);
   // 처음 화면: 본토와 제주가 화면에 꽉 차게 (울릉도·독도는 옆으로 밀면 보인다)
   map.fitBounds([[33.15, 125.9], [38.6, 129.6]], { paddingTopLeft: [6, 6], paddingBottomRight: [6, 64] });
+  if (window.initSea) window.initSea(map);
 
   const byCode = new Map();
   window.KOREA_REGIONS.features.forEach((f) => byCode.set(f.properties.code, f));
@@ -415,6 +416,32 @@
     pop.classList.toggle('has-cover', !!url);
   }
 
+  // 지역 카드 배경: 특산품 캐릭터가 둘레에 흩어져 있다 (특산품 자료가 있는 지역만)
+  // 네 모서리 + 지역 모양이 길쭉하면 양옆 가운데, 넓적하면 위아래 가운데 (지역 모양과 안 겹치게)
+  const DECO_CORNER = [[3, 5, 68, -12], [70, 3, 60, 10], [5, 72, 60, 12], [75, 70, 66, -10]];
+  const DECO_TALL = [[1, 38, 56, 9], [80, 37, 62, -8]];
+  const DECO_WIDE = [[40, 3, 58, 8], [38, 73, 56, -9]];
+  function drawSpecialty(f) {
+    const sp = window.SPECIALTY?.of(f.properties.code);
+    const shape = $('#rpShape');
+    shape.style.background = sp ? sp.bg : '';
+    shape.classList.toggle('has-spec', !!sp);
+    $('#rpDeco').innerHTML = sp
+      ? sp.items.slice(0, 6).map(([key], i) => {
+          const { W, H } = svg._shape;
+          const slots = [...DECO_CORNER, ...(W > H * 1.15 ? DECO_WIDE : DECO_TALL)];
+          const [x, y, s, r] = slots[[0, 1, 4, 5, 2, 3][i]];
+          return `<span class="deco" style="left:${x}%;top:${y}%;--s:${s};--r:${r}deg;animation-delay:${-i * 0.7}s">${window.SPECIALTY.ART[key]}</span>`;
+        }).join('')
+      : '';
+    const box = $('#rpSpec');
+    box.hidden = !sp;
+    box.innerHTML = sp
+      ? `<span class="rs-h">${esc(sp.name)} 특산품</span>` + sp.items.map(([key, name, desc]) =>
+          `<span class="rs-chip" title="${esc(desc)}"><i>${window.SPECIALTY.ART[key]}</i>${esc(name)}</span>`).join('')
+      : '';
+  }
+
   // 지도 위 지역의 화면 위치 → 팝업 속 지역 모양 위치로 옮기는 변환값 (FLIP 애니메이션)
   function flyTransform(f) {
     const layer = layerByCode.get(f.properties.code);
@@ -449,6 +476,7 @@
     $('#wishRow').hidden = state.overlay;
     $('#rpTitle').innerHTML = esc(feature.properties.name) + (fromSea ? ' <small>인근 섬·바다</small>' : '');
     await drawShape(feature);
+    drawSpecialty(feature);
     renderRegion();
     const first = !popOpen;
     pop.hidden = false;

@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>OOM · Only One Map</title>
   <meta name="theme-color" content="#2340FF" />
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261216a" />
-  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261216a" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261216a" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261216c" />
+  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261216c" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261216c" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Jua&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=20261216a" />
+  <link rel="stylesheet" href="css/style.css?v=20261216c" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img src="assets/logo.svg?v=20261216a" alt="" /><b>OOM</b><span>only one map</span></div>
+    <div class="brand"><img src="assets/logo.svg?v=20261216c" alt="" /><b>OOM</b><span>only one map</span></div>
     <div class="album-picker">
       <select id="albumSelect" aria-label="앨범 선택"></select>
       <button id="newAlbumBtn" class="ghost" title="새 앨범">＋ 앨범</button>
@@ -51,13 +51,15 @@
     <div class="rp-backdrop" id="rpBackdrop"></div>
     <section class="rp-card" id="rpCard" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
       <button class="icon rp-close" id="rpClose" aria-label="닫기">✕</button>
-      <div class="rp-shape">
+      <div class="rp-shape" id="rpShape">
+        <div class="rp-deco" id="rpDeco" aria-hidden="true"></div>
         <svg id="rpSvg" aria-hidden="true"></svg>
         <button class="rp-cover-btn" id="coverBtn">대표 사진 정하기</button>
       </div>
       <div class="rp-body">
         <div class="panel-sido" id="rpSido"></div>
         <h2 id="rpTitle"></h2>
+        <div class="rp-spec" id="rpSpec" hidden></div>
         <div class="wish-row" id="wishRow"><button class="wish-btn" id="wishBtn">♡ 가고 싶어요</button><span class="wish-who" id="wishWho"></span><button class="wish-me" id="wishMe" title="사람 바꾸기"></button></div>
         <div class="quota" id="rpQuota"></div>
         <button id="addMemoryBtn" class="primary wide">＋ 이곳에 추억 남기기</button>
@@ -219,12 +221,14 @@
   </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="data/regions.js?v=20261216a"></script>
-  <script src="data/lines.js?v=20261216a"></script>
-  <script src="data/places.js?v=20261216a"></script>
-  <script src="data/islands.js?v=20261216a"></script>
-  <script src="data/neighbors.js?v=20261216a"></script>
-  <script src="js/db.js?v=20261216a"></script>
-  <script src="js/app.js?v=20261216a"></script>
+  <script src="data/regions.js?v=20261216c"></script>
+  <script src="data/lines.js?v=20261216c"></script>
+  <script src="data/places.js?v=20261216c"></script>
+  <script src="data/islands.js?v=20261216c"></script>
+  <script src="data/neighbors.js?v=20261216c"></script>
+  <script src="js/db.js?v=20261216c"></script>
+  <script src="js/specialty.js?v=20261216c"></script>
+  <script src="js/sea.js?v=20261216c"></script>
+  <script src="js/app.js?v=20261216c"></script>
 </body>
 </html>

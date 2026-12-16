@@ -1,6 +1,4 @@
 :root {
-  --sea: #7fc3dd;
-  --shore: #e8fbff;
   --bg: #f6f1e7;
   --ink: #1b1b1b;
   --muted: #8a7d6e;
@@ -70,9 +68,9 @@ button.icon { border: 0; background: none; font-size: 18px; color: var(--muted);
 
 /* 지도 */
 main { flex: 1; position: relative; min-height: 0; }
-#map { position: absolute; inset: 0; background: var(--sea); }
-/* 바다는 물빛 파랑, 해안선은 하얗게 번지는 얕은 물빛 + 땅에 스티커처럼 살짝 그림자 */
-.leaflet-overlay-pane canvas { filter: drop-shadow(0 0 2.5px var(--shore)) drop-shadow(0 2px 0 rgba(40, 110, 170, 0.35)); }
+#map { position: absolute; inset: 0; background: #cfe5f3; }
+/* 땅에 스티커처럼 살짝 그림자 */
+.leaflet-overlay-pane canvas { filter: drop-shadow(0 2px 0 #a9cbe2); }
 .region-tip { font-weight: 600; }
 .hint {
   position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 500;
@@ -450,3 +448,101 @@ dialog.wide-dialog { width: min(640px, calc(100vw - 24px)); }
 .card-fills .cp.on { border-color: var(--ink); }
 .card-fills .cf i { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12); }
 button.post-btn { color: var(--cobalt); border-color: #c9d0ff; margin-right: auto; order: -1; }
+
+/* 살아 있는 바다: 시간에 따라 바다 빛 */
+.leaflet-sea-pane img { image-rendering: auto; }
+.sea-dawn .leaflet-sea-pane { filter: saturate(0.85) brightness(1.04) hue-rotate(-8deg); }
+.sea-dusk .leaflet-sea-pane { filter: sepia(0.4) saturate(1.35) brightness(0.92) hue-rotate(-14deg); }
+.sea-night .leaflet-sea-pane { filter: brightness(0.5) saturate(1.2); }
+.sea-fx { position: absolute; left: 0; top: 0; transition: opacity 0.2s; }
+
+/* 고래·돌고래 */
+.sea-critter { background: none; border: 0; }
+.sea-critter .cr { transform-origin: 50% 70%; }
+.sea-critter .cr { scale: var(--cs, 1); }
+.sea-critter.flip .cr { transform: scaleX(-1); }
+.sea-critter svg { overflow: visible; display: block; }
+.sea-critter svg * { transform-box: fill-box; }
+.sea-critter.whale .body { animation: whaleSurf 9s ease-in-out infinite; }
+.sea-critter.whale .spout { transform-origin: 50% 100%; animation: whaleSpout 9s ease-out infinite; }
+.sea-critter.whale .ring { transform-origin: 50% 50%; animation: whaleRing 9s ease-out infinite; }
+@keyframes whaleSurf {
+  0%, 6% { transform: translateY(16px); opacity: 0; }
+  18% { transform: translateY(1px); opacity: 1; }
+  62% { transform: translateY(0) rotate(-2deg); opacity: 1; }
+  78% { transform: translateY(6px) rotate(6deg); opacity: 1; }
+  90%, 100% { transform: translateY(18px) rotate(8deg); opacity: 0; }
+}
+@keyframes whaleSpout {
+  0%, 20% { transform: scale(0.1); opacity: 0; }
+  26% { transform: scale(1); opacity: 1; }
+  42% { transform: scale(1.35) translateY(-3px); opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes whaleRing {
+  0%, 12% { transform: scale(0.5); opacity: 0; }
+  20% { opacity: 0.9; }
+  50%, 100% { transform: scale(1.35); opacity: 0; }
+}
+.sea-critter.dolphin { display: flex !important; gap: 0; align-items: flex-end; }
+.sea-critter.dolphin .cr { animation: dolphinJump 2.8s ease-in-out infinite; opacity: 0; }
+.sea-critter.dolphin .cr:nth-child(2) { animation-delay: 0.35s; margin-bottom: 8px; }
+.sea-critter.dolphin .cr:nth-child(3) { animation-delay: 0.7s; }
+.sea-critter.dolphin.flip { flex-direction: row-reverse; }
+.sea-critter.dolphin.flip svg { transform: scaleX(-1); }
+@keyframes dolphinJump {
+  0% { transform: translate(-10px, 12px) rotate(-35deg); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translate(0, -12px) rotate(0deg); opacity: 1; }
+  80% { transform: translate(10px, 10px) rotate(40deg); opacity: 1; }
+  92%, 100% { transform: translate(12px, 14px) rotate(45deg); opacity: 0; }
+}
+.sea-critter .cheer {
+  position: absolute; left: 50%; top: 0; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  font: 400 15px 'Jua', sans-serif; color: #fff; text-shadow: 0 1px 4px rgba(10, 40, 90, 0.6);
+  animation: cheerUp 1.5s ease-out both;
+}
+@keyframes cheerUp {
+  0% { transform: translate(-50%, 0) scale(0.6); opacity: 0; }
+  20% { opacity: 1; transform: translate(calc(-50% + var(--dx) * 0.3), -18px) scale(1.1); }
+  100% { transform: translate(calc(-50% + var(--dx)), -70px) scale(1); opacity: 0; }
+}
+.sea-news {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1400;
+  display: flex; align-items: center; gap: 10px; border: 0; border-radius: 999px; padding: 9px 16px 9px 10px;
+  background: rgba(16, 36, 70, 0.92); color: #fff; font-size: 14px; text-align: left; width: max-content; max-width: calc(100% - 24px);
+  box-shadow: 0 10px 30px rgba(10, 30, 70, 0.35); animation: toastIn 0.5s cubic-bezier(.2,.85,.25,1.2);
+  transition: opacity 0.5s, transform 0.5s;
+}
+.sea-news.out { opacity: 0; transform: translate(-50%, -10px); }
+.sea-news .sn-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(143, 208, 255, 0.18); }
+.sea-news b { font-weight: 700; color: #8fd0ff; }
+.sea-news .sn-t { display: flex; flex-direction: column; gap: 1px; line-height: 1.35; }
+.sea-news small { color: #d4ff3a; font-size: 12px; font-weight: 700; }
+.sea-news .sn-ico { flex: none; }
+
+/* 지역 카드: 특산품 캐릭터 배경 */
+.rp-shape svg#rpSvg { position: relative; z-index: 1; }
+.rp-shape .rp-cover-btn { z-index: 2; }
+.rp-deco { position: absolute; z-index: 0; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.rp-deco .deco {
+  position: absolute; width: calc(var(--s) * 1px); aspect-ratio: 1; rotate: var(--r);
+  filter: drop-shadow(0 4px 6px rgba(80, 50, 20, 0.14));
+  animation: decoFloat 5.6s ease-in-out infinite;
+}
+.rp-deco .deco svg, .rs-chip i svg { width: 100%; height: 100%; display: block; }
+@keyframes decoFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) { .rp-deco .deco { animation: none; } }
+.rp-spec { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 12px; }
+.rp-spec .rs-h { font: 400 13px 'Jua', sans-serif; color: var(--muted); margin-right: 2px; }
+.rp-spec .rs-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px 3px 4px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--line); font-size: 12.5px; color: var(--ink);
+}
+.rp-spec .rs-chip i { width: 22px; height: 22px; display: block; }
+@media (min-width: 721px) {
+  .rp-deco .deco { width: calc(var(--s) * 1.25px); }
+}
+@media (max-width: 720px) {
+  .rp-deco .deco { width: calc(var(--s) * 0.85px); }
+}
