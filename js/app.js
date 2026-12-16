@@ -227,9 +227,9 @@
       addLabel(lat, lng, name, 'island');
     }
   }
-  // 짧은 이름: 원주시 → 원주, 홍천군 → 홍천, 수원시장안구 → 장안구 (중구·동구처럼 짧은 건 그대로)
+  // 짧은 이름: 원주시 → 원주, 홍천군 → 홍천, 서울특별시 → 서울 (두 글자 이름은 그대로)
   const shortName = (n) => {
-    n = n.replace(/^.+시(?=.+구$)/, '');
+    n = n.replace(/(특별시|광역시)$/, '');
     return n.length > 2 && /[시군]$/.test(n) ? n.slice(0, -1) : n;
   };
   // 큰 지역 이름이 먼저 자리를 잡도록 면적 순서
@@ -428,16 +428,21 @@
     shape.classList.toggle('has-spec', !!sp);
     const { W, H } = svg._shape;
     const pref = [...DECO_CORNER.slice(0, 2), ...(W > H * 1.15 ? [...DECO_WIDE, ...DECO_TALL] : [...DECO_TALL, ...DECO_WIDE]), ...DECO_CORNER.slice(2)];
-    const n = sp ? Math.min(sp.items.length, 6) : 0;
+    const keys = sp ? [...new Set(sp.items.map(([k]) => k))].slice(0, 6) : []; // 같은 그림은 한 번만
+    const n = keys.length;
     $('#rpDeco').innerHTML = sp
-      ? sp.items.slice(0, 6).map(([key], i) => {
+      ? keys.map((key, i) => {
           const [x, y, s, r] = pref[[0, 1, 2, 3, 6, 7][i]];
           return `<span class="deco" style="left:${x}%;top:${y}%;--s:${s};--r:${r}deg;animation-delay:${-i * 0.7}s">${window.SPECIALTY.ART[key]}</span>`;
         }).join('')
       : '';
     // 카드가 화면에 뜬 뒤, 지역 모양에 가려지는 캐릭터는 덜 겹치는 빈자리로 옮긴다
     if (n) requestAnimationFrame(() => {
-      const path = svg.querySelector('path'), ctm = svg.getScreenCTM(), box = shape.getBoundingClientRect();
+      // 지역 모양이 지도에서 날아오는 중이면, 다 날아온 자리 기준으로 잰다
+      const anims = svg.getAnimations(), at = anims.map((a) => a.currentTime);
+      anims.forEach((a) => (a.currentTime = a.effect.getComputedTiming().endTime));
+      const path = svg.querySelector(':scope > path'), ctm = svg.getScreenCTM(), box = shape.getBoundingClientRect();
+      anims.forEach((a, i) => (a.currentTime = at[i]));
       if (!path?.isPointInFill || !ctm || !box.width) return;
       const inv = ctm.inverse();
       const cover = ([x, y]) => {
@@ -463,8 +468,8 @@
     const box = $('#rpSpec');
     box.hidden = !sp;
     box.innerHTML = sp
-      ? `<span class="rs-h">${esc(sp.name)} 특산품</span>` + sp.items.map(([key, name, desc]) =>
-          `<span class="rs-chip" title="${esc(desc)}"><i>${window.SPECIALTY.ART[key]}</i>${esc(name)}</span>`).join('')
+      ? sp.items.map(([key, name, desc]) =>
+          `<span class="rs-chip" title="${esc(desc)}"><i>${window.SPECIALTY.ART[key]}</i><b>${esc(name.startsWith(sp.name + ' ') ? name.slice(sp.name.length + 1) : name)}</b></span>`).join('')
       : '';
   }
 
@@ -930,6 +935,27 @@
     }
   };
 
+  // 예전에 구(수원시장안구, 강남구…)로 저장한 추억·대표 사진·찜을 지금 지역(수원시, 서울특별시…)으로 옮긴다
+  async function moveOldCodes() {
+    const MOVE = window.KOREA_CODE_MOVE || {};
+    const to = (c) => MOVE[c] || c;
+    for (const m of await DB.listAllMemories()) if (MOVE[m.region]) await DB.putMemory({ ...m, region: to(m.region) });
+    const covers = await DB.listAllCovers();
+    const ids = new Set(covers.map((c) => c.id));
+    for (const c of covers) {
+      if (!MOVE[c.code]) continue;
+      const id = `${c.albumId}:${to(c.code)}`;
+      if (!ids.has(id)) { await DB.putCover({ ...c, id, code: to(c.code) }); ids.add(id); }
+      await DB.deleteCover(c.id);
+    }
+    for (const a of await DB.listAlbums()) {
+      if (!Object.keys(a.wishes || {}).some((c) => MOVE[c])) continue;
+      const wishes = {};
+      for (const [c, list] of Object.entries(a.wishes)) wishes[to(c)] = [...new Set([...(wishes[to(c)] || []), ...list])];
+      await DB.putAlbum({ ...a, wishes });
+    }
+  }
+
   // ---------- 앨범 ----------
   async function loadAlbums(selectId) {
     state.albums = (await DB.listAlbums()).sort((a, b) => a.createdAt - b.createdAt);
@@ -1059,6 +1085,7 @@
       }
       for (const m of data.memories) await DB.putMemory({ ...m, albumId: data.album.id });
       for (const c of data.covers || []) await DB.putCover({ ...c, albumId: data.album.id, id: `${data.album.id}:${c.code}` });
+      await moveOldCodes();
       await closeRegion();
       await loadAlbums(data.album.id);
       alert(`${existing ? '기존 앨범에 합쳤어요' : '새 앨범을 가져왔어요'}: 추억 ${data.memories.length}개`);
@@ -1068,7 +1095,7 @@
   });
 
   // ---------- 검색 ----------
-  // 시군구 256곳 + 섬 1,431곳(예: 안도) + 읍면동 3,559곳(예: 천북면) + 우리 추억. 그래도 없으면 OpenStreetMap에서 장소를 찾는다.
+  // 지역 167곳 + 섬 1,431곳(예: 안도) + 읍면동 3,559곳(예: 천북면) + 우리 추억. 그래도 없으면 OpenStreetMap에서 장소를 찾는다.
   const search = $('#search');
   const results = $('#searchResults');
   const norm = (s) => s.replace(/\s/g, '');
@@ -2023,7 +2050,7 @@
 
   // 휴대폰은 검색칸이 좁아서 짧은 안내
   if (matchMedia('(max-width: 720px)').matches) $('#search').placeholder = '지역·섬 검색';
-  loadAlbums().then(showFlash);
+  moveOldCodes().catch(() => {}).then(() => loadAlbums()).then(showFlash);
 
   // 새 판이 배포됐는데 브라우저가 예전 화면을 저장해 두고 쓰는 경우(최대 10분, 카카오톡 안에서는 더 길게)
   // 열 때마다 최신 화면의 판 번호를 확인하고, 다르면 새 주소로 다시 불러온다

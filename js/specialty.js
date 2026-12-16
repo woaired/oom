@@ -553,8 +553,8 @@
       if (!d || !d.items?.length) return null;
       const items = d.items.filter(([, , k]) => ART[k]).map(([name, desc, k]) => [k, name, desc]);
       if (!items.length) return null;
-      // 이름표: 강릉시→강릉, 수원시장안구→수원, 중구→중구(두 글자는 그대로)
-      const n = f ? String(f.properties.name) : '';
+      // 이름표: 강릉시→강릉, 서울특별시→서울, 중구→중구(두 글자는 그대로)
+      const n = f ? String(f.properties.name).replace(/(특별시|광역시)$/, '') : '';
       const label = /^(.+?)시.+구$/.test(n) ? n.replace(/^(.+?)시.+구$/, '$1') : n.length > 2 ? n.replace(/(시|군|구)$/, '') : n;
       return { name: label || '이곳', bg: TINT[TONE[items[0][0]]] || TINT.warm, items, src: d.src };
     },

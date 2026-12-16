@@ -542,18 +542,21 @@ button.post-btn { color: var(--cobalt); border-color: #c9d0ff; margin-right: aut
 .rp-deco .deco {
   position: absolute; width: calc(var(--s) * 1px); aspect-ratio: 1; rotate: var(--r);
   filter: drop-shadow(0 4px 6px rgba(80, 50, 20, 0.14));
-  animation: decoFloat 5.6s ease-in-out infinite;
+  animation: decoFloat 5.6s ease-in-out 2; /* 카드를 열면 두 번 둥실하고 멈춘다 (계속 움직이면 휴대폰이 버벅인다) */
 }
 .rp-deco .deco svg, .rs-chip i svg { width: 100%; height: 100%; display: block; }
 @keyframes decoFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
 @media (prefers-reduced-motion: reduce) { .rp-deco .deco { animation: none; } }
-.rp-spec { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 12px; }
-.rp-spec .rs-h { font: 400 13px 'Jua', sans-serif; color: var(--muted); margin-right: 2px; }
+/* 특산품: 한 줄에 4개씩, 그림 위·이름 아래 */
+.rp-spec { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 4px 0 14px; }
+.rp-spec[hidden] { display: none; }
 .rp-spec .rs-chip {
-  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px 3px 4px; border-radius: 999px;
-  background: var(--bg); border: 1px solid var(--line); font-size: 12.5px; color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  padding: 6px 3px 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
+  color: var(--ink); text-align: center; min-width: 0;
 }
-.rp-spec .rs-chip i { width: 22px; height: 22px; display: block; }
+.rp-spec .rs-chip i { width: 24px; height: 24px; display: block; }
+.rp-spec .rs-chip b { font-weight: 500; font-size: 12px; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
 @media (min-width: 721px) {
   .rp-deco .deco { width: calc(var(--s) * 1.25px); }
 }
@@ -653,3 +656,6 @@ button.post-btn { color: var(--cobalt); border-color: #c9d0ff; margin-right: aut
 .join-avatars { display: flex; gap: 7px; }
 .join-avatars .ja { flex: 1 1 0; min-width: 0; }
 .kakao-btn:disabled { opacity: 0.7; }
+
+/* 바다 생물: 화면 밖이거나 카드·창에 가려지면 움직임을 멈춘다 */
+.sea-still .sea-critter *, .sea-critter.away * { animation-play-state: paused !important; }

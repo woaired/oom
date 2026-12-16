@@ -66,7 +66,7 @@
     const g = cv.getContext('2d');
     let W = 0, H = 0, dpr = 1;
     function size() {
-      const s = map.getSize(); dpr = Math.min(2, window.devicePixelRatio || 1);
+      const s = map.getSize(); dpr = Math.min(1.5, window.devicePixelRatio || 1); // 배·물결은 작아서 1.5배면 충분 (휴대폰 부담 줄이기)
       W = s.x; H = s.y; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
     }
     size();
@@ -235,11 +235,16 @@
         if (tod === 'night') { g.fillStyle = 'rgba(255,240,180,0.9)'; g.beginPath(); g.arc(p.x, p.y, 1.6 * s, 0, 6.29); g.fill(); }
       });
     }
-    let last = 0;
+    let last = 0, covered = false;
+    const box = map.getContainer();
     function loop(now) {
       requestAnimationFrame(loop);
-      if (document.hidden || now - last < 33) return;
-      last = now; draw(now);
+      // 초당 15번이면 느린 배 움직임은 충분히 부드럽다. 지역 카드·창이 지도를 덮고 있으면 바다 전체가 멈춘다
+      if (now - last < 66) return;
+      last = now;
+      const c = !!document.querySelector('#regionPop:not([hidden]), dialog[open], .join:not([hidden])');
+      if (c !== covered) box.classList.toggle('sea-still', (covered = c));
+      if (!c) draw(now);
     }
     if (reduce) draw(performance.now()); else requestAnimationFrame(loop);
 
@@ -274,6 +279,9 @@
       // 멀리 볼 때는 작게
       const fit = () => el.style.setProperty('--cs', Math.max(0.5, Math.min(1.25, 0.5 + (map.getZoom() - 6) * 0.15)));
       fit(); map.on('zoomend', fit);
+      // 화면 밖에 있으면 움직임을 멈춰 둔다 (휴대폰 부담 줄이기)
+      const away = () => el.classList.toggle('away', !map.getBounds().pad(0.1).contains(mk.getLatLng()));
+      away(); map.on('moveend', away);
       let cheers = 0;
       mk.on('click', () => {
         cheers++;
