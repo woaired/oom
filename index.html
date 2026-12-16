@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>OOM · Only One Map</title>
   <meta name="theme-color" content="#2340FF" />
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261216d" />
-  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261216d" />
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261216d" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=20261216e" />
+  <link rel="icon" type="image/png" href="assets/favicon-64.png?v=20261216e" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=20261216e" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Jua&display=swap" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=20261216d" />
+  <link rel="stylesheet" href="css/style.css?v=20261216e" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img src="assets/logo.svg?v=20261216d" alt="" /><b>OOM</b><span>only one map</span></div>
+    <div class="brand"><img src="assets/logo.svg?v=20261216e" alt="" /><b>OOM</b><span>only one map</span></div>
     <div class="album-picker">
       <select id="albumSelect" aria-label="앨범 선택"></select>
       <button id="newAlbumBtn" class="ghost" title="새 앨범">＋ 앨범</button>
@@ -28,6 +28,7 @@
       <div id="searchResults" class="search-results" hidden></div>
       <button id="menuBtn" class="ghost" title="공유와 백업">⋯</button>
       <div id="menu" class="menu" hidden>
+        <button data-act="me" class="menu-me" id="menuMe"></button>
         <button data-act="card">추억 모음 카드 만들기</button>
         <button data-act="export">앨범 내보내기 (파일)</button>
         <button data-act="import">앨범 가져오기 / 합치기</button>
@@ -220,15 +221,60 @@
     </div>
   </dialog>
 
+  <!-- 가입 화면 -->
+  <div id="join" class="join" hidden>
+    <div class="join-card">
+      <section class="join-step" data-step="1">
+        <div class="join-hero">
+          <div class="join-float" id="joinFloat" aria-hidden="true"></div>
+          <div class="join-logo"><img src="assets/logo.svg?v=20261216e" alt="" /><b>OOM</b><span>only one map</span></div>
+        </div>
+        <h2 class="join-title">다녀온 곳마다<br />우리 추억으로 칠해요</h2>
+        <p class="join-sub">사진을 올리면 지도가 한 칸씩 채워져요.<br />연인, 친구, 가족과 한 장의 지도를 함께 완성해요.</p>
+        <div class="join-actions">
+          <button type="button" class="kakao-btn" id="joinKakao">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3C6.48 3 2 6.53 2 10.88c0 2.82 1.88 5.29 4.7 6.68l-.96 3.53c-.08.31.27.56.54.38l4.2-2.78c.5.05 1 .08 1.52.08 5.52 0 10-3.53 10-7.89S17.52 3 12 3z" fill="#000"/></svg>
+            카카오로 시작하기
+          </button>
+          <button type="button" class="join-guest" id="joinGuest">둘러보기만 할게요</button>
+          <p class="join-fine">시작하면 이용약관과 개인정보 처리방침에 동의한 것으로 봐요.</p>
+        </div>
+      </section>
+
+      <section class="join-step" data-step="2" hidden>
+        <div class="join-top"><button type="button" class="join-back" data-back="1" aria-label="뒤로">‹</button><span class="join-dots"><i class="on"></i><i class="on"></i><i></i></span></div>
+        <div class="join-me" id="joinMe"></div>
+        <h2 class="join-title">뭐라고 불러 드릴까요?</h2>
+        <p class="join-sub">이웃에게 보이는 이름이에요. 나중에 바꿀 수 있어요.</p>
+        <input id="joinName" class="join-input" maxlength="10" placeholder="별명 (예: 지민)" autocomplete="nickname" />
+        <div class="join-label">내 캐릭터</div>
+        <div class="join-avatars" id="joinAvatars"></div>
+        <div class="join-actions"><button type="button" class="primary wide join-go" id="joinNext" disabled>다음</button></div>
+      </section>
+
+      <section class="join-step" data-step="3" hidden>
+        <div class="join-top"><button type="button" class="join-back" data-back="2" aria-label="뒤로">‹</button><span class="join-dots"><i class="on"></i><i class="on"></i><i class="on"></i></span></div>
+        <h2 class="join-title">누구와 지도를 채울까요?</h2>
+        <p class="join-sub">한 사람이 여러 지도에 함께할 수 있어요.</p>
+        <div class="join-with" id="joinWith"></div>
+        <div class="join-invite" id="joinInvite">
+          <div><b>이웃 초대하기</b><small>초대받은 사람이 가입하면 같은 지도를 함께 채워요</small></div>
+          <button type="button" class="ghost" id="joinShare">초대 보내기</button>
+        </div>
+        <div class="join-actions"><button type="button" class="primary wide join-go" id="joinDone">지도 시작하기</button></div>
+      </section>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="data/regions.js?v=20261216d"></script>
-  <script src="data/lines.js?v=20261216d"></script>
-  <script src="data/places.js?v=20261216d"></script>
-  <script src="data/islands.js?v=20261216d"></script>
-  <script src="data/neighbors.js?v=20261216d"></script>
-  <script src="js/db.js?v=20261216d"></script>
-  <script src="js/specialty.js?v=20261216d"></script>
-  <script src="js/sea.js?v=20261216d"></script>
-  <script src="js/app.js?v=20261216d"></script>
+  <script src="data/regions.js?v=20261216e"></script>
+  <script src="data/lines.js?v=20261216e"></script>
+  <script src="data/places.js?v=20261216e"></script>
+  <script src="data/islands.js?v=20261216e"></script>
+  <script src="data/neighbors.js?v=20261216e"></script>
+  <script src="js/db.js?v=20261216e"></script>
+  <script src="js/specialty.js?v=20261216e"></script>
+  <script src="js/sea.js?v=20261216e"></script>
+  <script src="js/app.js?v=20261216e"></script>
 </body>
 </html>

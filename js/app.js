@@ -40,7 +40,7 @@
     style: { color: '#b4bcc4', weight: 0.8, opacity: 0.9, fill: false },
   }).addTo(map);
   // 처음 화면: 본토와 제주가 화면에 꽉 차게 (울릉도·독도는 옆으로 밀면 보인다)
-  map.fitBounds([[33.15, 125.9], [38.6, 129.6]], { paddingTopLeft: [6, 6], paddingBottomRight: [6, 64] });
+  map.fitBounds([[33.15, 125.9], [38.6, 129.6]], { paddingTopLeft: [6, innerWidth <= 720 ? 46 : 6], paddingBottomRight: [6, 64] });
   if (window.initSea) window.initSea(map);
 
   const byCode = new Map();
@@ -977,10 +977,11 @@
     });
 
   menu.addEventListener('click', async (e) => {
-    const act = e.target.dataset.act;
+    const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act) return;
     menu.hidden = true;
     if (act === 'card') return openCard('map');
+    if (act === 'me') return openJoin(profile() ? 2 : 1);
     if (state.overlay) return alert('위에서 앨범을 하나 골라주세요. 겹쳐보기에서는 보기만 할 수 있어요.');
     if (act === 'export') {
       const ids = new Set();
@@ -1825,6 +1826,111 @@
   // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
   navigator.storage?.persist?.();
 
+  // ---------- 가입 화면 ----------
+  // 1 환영(카카오로 시작) → 2 이름·캐릭터 → 3 누구와 채울지·이웃 초대 → 지도
+  // 카카오 로그인은 아직 앱 키가 없어 연결 전이다. 연결하면 1단계 버튼에서 로그인하고
+  // 카카오 별명·프로필 사진을 받아 2단계에 미리 채운다. 지금은 이 기기에만 저장한다.
+  const AVATARS = ['tangerine', 'pig', 'squid', 'tofu', 'coffee', 'carrot'];
+  const WITH = {
+    couple: { label: '연인과 둘이', sub: '둘만의 공유 지도', album: '우리의 추억' },
+    friends: { label: '친구들과', sub: '여럿이 함께 채우기', album: '친구들과의 지도' },
+    family: { label: '가족과', sub: '가족 여행 기록', album: '우리 가족 지도' },
+    solo: { label: '혼자 기록할래요', sub: '나만의 여행 지도', album: '나의 지도' },
+  };
+  const profile = () => JSON.parse(localStorage.getItem('oomProfile') || 'null');
+  const join = $('#join');
+  const joinDraft = { name: '', avatar: 'tangerine', with: 'couple' };
+  const art = (k) => window.SPECIALTY?.ART[k] || '';
+
+  function joinStep(n) {
+    join.querySelectorAll('.join-step').forEach((s) => (s.hidden = +s.dataset.step !== n));
+    join.dataset.step = n;
+    const cur = join.querySelector(`.join-step[data-step="${n}"]`);
+    cur.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    if (n === 2) setTimeout(() => $('#joinName').focus({ preventScroll: true }), 50);
+  }
+  function openJoin(step = 1) {
+    const p = profile();
+    if (p) Object.assign(joinDraft, p);
+    else joinDraft.name = localStorage.getItem('lastAuthor') || '';
+    $('#joinName').value = joinDraft.name;
+    renderJoin();
+    join.hidden = false;
+    joinStep(step);
+  }
+  function renderJoin() {
+    $('#joinFloat').innerHTML = ['tangerine', 'squid', 'coffee', 'pig', 'tofu', 'carrot']
+      .map((k, i) => `<span class="jf jf${i}">${art(k)}</span>`).join('');
+    $('#joinAvatars').innerHTML = AVATARS.map((k) =>
+      `<button type="button" class="ja${k === joinDraft.avatar ? ' on' : ''}" data-av="${k}" aria-label="캐릭터">${art(k)}</button>`).join('');
+    $('#joinWith').innerHTML = Object.entries(WITH).map(([k, w]) =>
+      `<button type="button" class="jw${k === joinDraft.with ? ' on' : ''}" data-with="${k}"><b>${ALBUM_EMOJI[k]} ${w.label}</b><small>${w.sub}</small></button>`).join('');
+    $('#joinInvite').hidden = joinDraft.with === 'solo';
+    $('#joinNext').disabled = !$('#joinName').value.trim();
+    $('#joinMe').innerHTML = `<i>${art(joinDraft.avatar)}</i>`;
+  }
+  $('#joinKakao').onclick = () => joinStep(2);
+  $('#joinGuest').onclick = () => {
+    localStorage.setItem('joinSkipped', '1');
+    join.hidden = true;
+    toast('둘러보기 중이에요. 가입은 ⋯ 메뉴에서 언제든 할 수 있어요.');
+  };
+  join.querySelectorAll('[data-back]').forEach((b) => (b.onclick = () => joinStep(+b.dataset.back)));
+  $('#joinName').oninput = () => { $('#joinNext').disabled = !$('#joinName').value.trim(); };
+  $('#joinName').onkeydown = (e) => { if (e.key === 'Enter' && !$('#joinNext').disabled) $('#joinNext').click(); };
+  $('#joinAvatars').onclick = (e) => {
+    const b = e.target.closest('[data-av]');
+    if (!b) return;
+    joinDraft.avatar = b.dataset.av;
+    renderJoin();
+  };
+  $('#joinNext').onclick = () => { joinDraft.name = $('#joinName').value.trim().slice(0, 10); joinStep(3); };
+  $('#joinWith').onclick = (e) => {
+    const b = e.target.closest('[data-with]');
+    if (!b) return;
+    joinDraft.with = b.dataset.with;
+    renderJoin();
+  };
+  $('#joinShare').onclick = async () => {
+    const text = `${joinDraft.name}님이 OOM에서 같이 지도를 채우자고 해요. 우리만의 지도를 만들어요!`;
+    const url = 'https://woaired.github.io/oom/';
+    try {
+      if (navigator.share) await navigator.share({ title: 'OOM', text, url });
+      else { await navigator.clipboard.writeText(`${text} ${url}`); toast('초대 문구를 복사했어요. 카카오톡에 붙여 넣어 보내 주세요.'); }
+    } catch {}
+  };
+  $('#joinDone').onclick = async () => {
+    const first = !profile();
+    const p = { ...joinDraft, joinedAt: profile()?.joinedAt || Date.now() };
+    localStorage.setItem('oomProfile', JSON.stringify(p));
+    localStorage.setItem('lastAuthor', p.name);
+    localStorage.removeItem('joinSkipped');
+    // 아직 아무것도 안 담긴 기본 앨범이면, 고른 사람들에 맞춰 앨범 종류와 이름을 바꿔 준다
+    const a = state.albums.length === 1 ? state.albums[0] : null;
+    if (a && a.name === '우리의 추억' && !(await DB.listMemories(a.id)).length && a.type !== p.with) {
+      a.type = p.with;
+      a.name = WITH[p.with].album;
+      await DB.putAlbum(a);
+      await loadAlbums(a.id);
+    }
+    renderMe();
+    await join.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(1.03)' }], { duration: 320, easing: 'ease-in' }).finished;
+    join.hidden = true;
+    toast(first ? `<b>${esc(p.name)}</b>님, 반가워요! 다녀온 지역을 눌러 첫 추억을 남겨 보세요.` : '내 정보를 바꿨어요.');
+  };
+  // 메뉴 맨 위: 내 정보
+  function renderMe() {
+    const p = profile();
+    $('#menuMe').innerHTML = p
+      ? `<i>${art(p.avatar)}</i><span><b>${esc(p.name)}</b><small>내 정보 바꾸기</small></span>`
+      : `<i>${art('tangerine')}</i><span><b>가입하기</b><small>카카오로 시작하고 이웃과 지도 나누기</small></span>`;
+  }
+  renderMe();
+  const forceJoin = new URLSearchParams(location.search).has('join');
+  if (forceJoin || (!profile() && !localStorage.getItem('joinSkipped'))) openJoin(1);
+
+  // 휴대폰은 검색칸이 좁아서 짧은 안내
+  if (matchMedia('(max-width: 720px)').matches) $('#search').placeholder = '지역·섬 검색';
   loadAlbums().then(showFlash);
 
   // 새 판이 배포됐는데 브라우저가 예전 화면을 저장해 두고 쓰는 경우(최대 10분, 카카오톡 안에서는 더 길게)
